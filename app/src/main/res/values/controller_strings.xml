@@ -44,4 +44,23 @@
         <item>Hold</item>
         <item>Toggle (tap on / tap off)</item>
     </string-array>
+
+    <!-- Vibration, ported from Bannerlator. -->
+    <string name="vibration_master">Controller vibration</string>
+    <string name="vibration_mode">Vibrate</string>
+    <string name="vibration_motors">Rumble motors</string>
+    <string name="vibration_intensity">Intensity</string>
+    <string name="vibration_slots">Players</string>
+    <string name="vibration_test">Test</string>
+    <string name="vibration_hint">Mode, motors and intensity are saved for this game (or the container when not launched from a shortcut). "Single" runs only one motor, which helps handheld pads whose sticks slow down while rumbling.</string>
+    <string-array name="vibration_mode_entries">
+        <item>Off</item>
+        <item>Controller</item>
+        <item>Phone</item>
+        <item>Controller + phone</item>
+    </string-array>
+    <string-array name="vibration_motors_entries">
+        <item>Both (PC-accurate)</item>
+        <item>Single</item>
+    </string-array>
 </resources>

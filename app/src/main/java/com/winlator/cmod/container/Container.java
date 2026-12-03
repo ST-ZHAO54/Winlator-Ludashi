@@ -1,5 +1,7 @@
 package com.winlator.cmod.container;
 
+import com.winlator.cmod.core.RumbleMotors;
+
 import android.os.Environment;
 
 import com.winlator.cmod.box64.Box64Preset;
@@ -469,6 +471,120 @@ public class Container {
             else extraData.remove(name);
         }
         catch (JSONException e) {}
+    }
+
+    // Controller vibration (PC-accurate dual-motor rumble), per-container — ported from Bannerlator (GPL-3.0). Mode gates WHERE rumble
+    // goes: 0=Off 1=Controller(default, matches the pre-existing hardcoded behavior) 2=Device(phone)
+    // 3=Both. Intensity (0..100) scales amplitude on top of the master/per-slot toggles in WinHandler.
+    // Both are also live-tunable from the in-game drawer (WinHandler.setVibrationTuning), which is why
+    // these getters clamp/validate exactly like isLsfgPerformanceMode/getFrameGenMultiplier above.
+    public static final int VIBRATION_MODE_OFF = 0;
+    public static final int VIBRATION_MODE_CONTROLLER = 1;
+    public static final int VIBRATION_MODE_DEVICE = 2;
+    public static final int VIBRATION_MODE_BOTH = 3;
+    public static final int VIBRATION_MODE_DEFAULT = VIBRATION_MODE_CONTROLLER;
+    public static final int VIBRATION_INTENSITY_DEFAULT = 100;
+
+    public int getVibrationMode() {
+        try {
+            int m = Integer.parseInt(getExtra("vibrationMode", String.valueOf(VIBRATION_MODE_DEFAULT)));
+            return (m < VIBRATION_MODE_OFF || m > VIBRATION_MODE_BOTH) ? VIBRATION_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return VIBRATION_MODE_DEFAULT;
+        }
+    }
+
+    public void setVibrationMode(int mode) {
+        putExtra("vibrationMode", String.valueOf(mode));
+    }
+
+    public int getVibrationIntensity() {
+        try {
+            int v = Integer.parseInt(getExtra("vibrationIntensity", String.valueOf(VIBRATION_INTENSITY_DEFAULT)));
+            return (v < 0 || v > 100) ? VIBRATION_INTENSITY_DEFAULT : v;
+        }
+        catch (NumberFormatException e) {
+            return VIBRATION_INTENSITY_DEFAULT;
+        }
+    }
+
+    public void setVibrationIntensity(int intensity) {
+        putExtra("vibrationIntensity", String.valueOf(intensity));
+    }
+
+    // Rumble motors (core.RumbleMotors): Both (0, PC-accurate) or Single (1, the game's strong and weak
+    // requests on one motor). A container with no value of its own follows the device default
+    // (Single on an AYANEO Pocket FIT with its built-in pad, Both elsewhere), so the default is never
+    // baked into a container that didn't choose. Live-tunable from the in-game drawer like the mode above.
+    public int getRumbleMotors() {
+        Integer motors = RumbleMotors.parse(getExtra(RumbleMotors.EXTRA, ""));
+        return motors != null ? motors : RumbleMotors.deviceDefault();
+    }
+
+    /** True when this container chose Both/Single itself (false = it follows the device default). */
+    public boolean hasRumbleMotors() {
+        return RumbleMotors.parse(getExtra(RumbleMotors.EXTRA, "")) != null;
+    }
+
+    public void setRumbleMotors(int motors) {
+        putExtra(RumbleMotors.EXTRA, String.valueOf(RumbleMotors.sanitize(motors)));
+    }
+
+    // Manual controller slot overrides (in-game "Players" sub-tab), per-container. Stored as a raw
+    // JSON object string mapping a stable device descriptor -> desired slot: 0..3 pins the device to
+    // that XInput player slot, WinHandler.SLOT_IGNORE (-2) means "never take a slot", and a missing
+    // key = auto (FCFS). The on-screen pad uses the WinHandler.OSC_DESCRIPTOR sentinel as its key.
+    // Kept as an opaque string here (same discipline as getFPSCounterConfig): XServerDisplayActivity
+    // parses it into a Map for WinHandler.setManualSlotOverrides and writes edits back through here.
+    public String getControllerSlotOverrides() {
+        return getExtra("controllerSlotOverrides", "{}");
+    }
+
+    public void setControllerSlotOverrides(String json) {
+        putExtra("controllerSlotOverrides", json == null || json.isEmpty() ? "{}" : json);
+    }
+
+    // On-screen-controls vs physical-pad priority, per-container. Mirrors the WinHandler.ON_SCREEN_MODE_*
+    // constants (duplicated here for the same reason VIBRATION_MODE_* is — the editor VM shouldn't import
+    // winhandler). KEEP (default) = the historical behavior: the on-screen pad keeps whatever slot it
+    // holds, so a pad hot-plugged mid-game lands on the next free player. YIELD = a pad connecting while
+    // the on-screen pad holds Player 1 promotes to Player 1 (on-screen steps up to the next free slot).
+    // SHARE = that pad co-occupies the on-screen pad's slot (both drive that player, merged). Default is
+    // KEEP so existing containers behave exactly as before. Resolved (shortcut-override-else-container)
+    // and pushed to WinHandler at launch (XServerDisplayActivity.setupUI).
+    public static final int ON_SCREEN_MODE_KEEP = 0;
+    public static final int ON_SCREEN_MODE_YIELD = 1;
+    public static final int ON_SCREEN_MODE_SHARE = 2;
+    public static final int ON_SCREEN_MODE_DEFAULT = ON_SCREEN_MODE_KEEP;
+
+    public int getOnScreenControllerMode() {
+        try {
+            int m = Integer.parseInt(getExtra("onScreenControllerMode", String.valueOf(ON_SCREEN_MODE_DEFAULT)));
+            return (m < ON_SCREEN_MODE_KEEP || m > ON_SCREEN_MODE_SHARE) ? ON_SCREEN_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return ON_SCREEN_MODE_DEFAULT;
+        }
+    }
+
+    public void setOnScreenControllerMode(int mode) {
+        putExtra("onScreenControllerMode", String.valueOf(mode));
+    }
+
+    // Auto-hide the on-screen touch controls when a physical controller takes over the on-screen pad's
+    // player slot (issue #333). Per-container, resolved shortcut-override-else-container and applied live
+    // at launch + on hot-plug. The container-level fallback is FALSE so existing containers are unchanged;
+    // the in-game Players dialog turns it on. Stored as "1"/"0" in extraData (matches the shortcut
+    // "exclusiveXInput"/"inputType" extra convention that XServerDisplayActivity reads with equals("1")).
+    public static final boolean AUTO_HIDE_CONTROLS_ON_PAD_DEFAULT = false;
+
+    public boolean isAutoHideControlsOnPad() {
+        return getExtra("autoHideControlsOnPad", AUTO_HIDE_CONTROLS_ON_PAD_DEFAULT ? "1" : "0").equals("1");
+    }
+
+    public void setAutoHideControlsOnPad(boolean enabled) {
+        putExtra("autoHideControlsOnPad", enabled ? "1" : "0");
     }
 
     // Gyro (motion aim), per-container — ported from Bannerlator (GPL-3.0). Mirrors the

@@ -9,6 +9,7 @@ import android.view.MotionEvent;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.XServerDisplayActivity;
+import com.winlator.cmod.core.RumbleMotors;
 import com.winlator.cmod.core.StringUtils;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
@@ -71,12 +72,25 @@ public class WinHandler {
     private static final int MAX_CONTROLLERS = 4;
     private static final int OSC_DEVICE_ID = -1;
     private FakeInputWriter[] writers = new FakeInputWriter[MAX_CONTROLLERS];
-    private Map<Integer, Integer> deviceToSlot = new HashMap<>();
+    private final Map<Integer, Integer> deviceToSlot = new java.util.concurrent.ConcurrentHashMap<>();
     private Set<Integer> usedSlots = new HashSet<>();
     private String fakeInputBasePath;
     private LocalServerSocket vibrationServer;
     private volatile boolean vibrationRunning = false;
     private boolean[] vibrationEnabledSlots = new boolean[MAX_CONTROLLERS];
+    private boolean vibrationMasterEnabled = true; // master switch — off = NO controller vibration at all
+
+    // Per-container rumble tuning (ported from Bannerlator), pushed by XServerDisplayActivity once the
+    // container is resolved and live from the in-game Vibration dialog. 0=Off 1=Controller 2=Device 3=Both.
+    public static final int VIBRATION_MODE_OFF = 0;
+    public static final int VIBRATION_MODE_CONTROLLER = 1;
+    public static final int VIBRATION_MODE_DEVICE = 2;
+    public static final int VIBRATION_MODE_BOTH = 3;
+    private volatile int vibrationMode = VIBRATION_MODE_CONTROLLER;
+    private volatile int vibrationIntensity = 100;
+    // Rumble motors (core.RumbleMotors): BOTH = strong and weak drive their own motors; SINGLE = both
+    // requests folded onto the strong motor so only one motor ever runs.
+    private volatile int rumbleMotors = RumbleMotors.BOTH;
 
     // Gyro (motion aim) — ported from Bannerlator (GPL-3.0, github.com/The412Banner/Bannerlator).
     // "Hold the activator + tilt the device" -> right stick / left stick / mouse.
@@ -241,6 +255,8 @@ public class WinHandler {
         for (int i = 0; i < MAX_CONTROLLERS; i++) {
             vibrationEnabledSlots[i] = preferences.getBoolean("vibration_slot_" + i, true);
         }
+        // Master switch (default: enabled) — a single kill-switch for ALL controller vibration.
+        vibrationMasterEnabled = preferences.getBoolean("vibration_master_enabled", true);
     }
 
     private boolean sendPacket(int port) {
@@ -489,123 +505,356 @@ public class WinHandler {
     }
 
     private void triggerVibration(int strong, int weak, int durationMs, int slot) {
-    if (!isValidSlot(slot) || !vibrationEnabledSlots[slot])
-        return;
+        // Master kill-switch: off = no controller vibration at all, regardless of slot. This catches
+        // rumble on ANY slot (incl. an out-of-range/unmapped slot the per-slot gate below would miss).
+        if (!vibrationMasterEnabled)
+            return;
 
-    boolean shouldCancel = (durationMs == 0 && strong == 0 && weak == 0);
+        // Per-container mode: Off short-circuits everything below (per-slot gate, dispatch).
+        int mode = vibrationMode;
+        if (mode == VIBRATION_MODE_OFF)
+            return;
 
-    Vibrator vibrator = null;
-    android.os.VibratorManager vibratorManager = null;
-    boolean hasMultiMotor = false;
+        // Check if vibration is enabled for this slot
+        if (slot >= 0 && slot < MAX_CONTROLLERS && !vibrationEnabledSlots[slot])
+            return;
 
-    Integer deviceId = null;
-    for (Map.Entry<Integer, Integer> entry : deviceToSlot.entrySet()) {
-        if (entry.getValue() == slot) {
-            deviceId = entry.getKey();
-            break;
-        }
-    }
-
-    if (deviceId != null && deviceId.equals(OSC_DEVICE_ID)) {
-        vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-    } else if (deviceId != null) {
-        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
-        if (device != null) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                vibratorManager = device.getVibratorManager();
-                if (vibratorManager != null && vibratorManager.getVibratorIds().length > 1) {
-                    hasMultiMotor = true;
-                }
-            }
-
-            if (!hasMultiMotor) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                        && vibratorManager != null) {
-                    int[] ids = vibratorManager.getVibratorIds();
-                    if (ids.length > 0) {
-                        vibrator = vibratorManager.getVibrator(ids[0]);
-                    }
-                } else {
-                    vibrator = device.getVibrator();
-                }
-
-                if (vibrator == null || !vibrator.hasVibrator()) {
-                    if (!deviceToSlot.containsKey(OSC_DEVICE_ID)
-                            && (fallbackSlot == -1 || fallbackSlot == slot)) {
-                        vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-                        fallbackSlot = slot;
-                    } else {
-                        vibrator = null;
-                    }
-                }
-            }
-        }
-    }
-
-    if (hasMultiMotor && vibratorManager != null
-            && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-        int[] vibratorIds = vibratorManager.getVibratorIds();
-
-        if (vibratorIds.length >= 1) {
-            Vibrator vStrong = vibratorManager.getVibrator(vibratorIds[0]);
-            if (!shouldCancel && strong > 0) {
-                int amplitude = clampAmplitude(strong);
-                int duration = Math.max(1, durationMs);
-                vStrong.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-            } else {
-                vStrong.cancel();
-            }
-        }
-
-        if (vibratorIds.length >= 2) {
-            Vibrator vWeak = vibratorManager.getVibrator(vibratorIds[1]);
-            if (!shouldCancel && weak > 0) {
-                int amplitude = clampAmplitude(weak);
-                int duration = Math.max(1, durationMs);
-                vWeak.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-            } else {
-                vWeak.cancel();
-            }
-        }
-        return;
-    }
-
-    if (vibrator == null || !vibrator.hasVibrator())
-        return;
-
-    if (!shouldCancel && (strong > 0 || weak > 0)) {
-        int intensity = Math.max(strong, weak);
-        int amplitude = clampAmplitude(intensity);
         int duration = Math.max(1, durationMs);
+        boolean stopping = strong <= 0 && weak <= 0;
 
+        // Controller (physical, or OSC/phone-fallback exactly as before) — Controller and Both modes.
+        if (mode == VIBRATION_MODE_CONTROLLER || mode == VIBRATION_MODE_BOTH) {
+            dispatchControllerVibration(strong, weak, duration, slot, stopping);
+        }
+        // Phone's own vibrator, independent of slot mapping — Device and Both modes.
+        if (mode == VIBRATION_MODE_DEVICE || mode == VIBRATION_MODE_BOTH) {
+            dispatchDeviceVibration(strong, weak, duration, stopping);
+        }
+    }
+
+    /**
+     * Resolves which deviceId should receive rumble for a slot. Prefers OSC (phone vibrator)
+     * when it owns the slot, then a physical sub-device that actually exposes a vibrator, then
+     * the first physical sub-device. deviceToSlot is a ConcurrentHashMap, so this iteration is
+     * safe on the vibration thread. Returns null when nothing owns the slot.
+     */
+    private Integer resolveSlotOwnerDeviceId(int slot) {
+        Integer firstPhysical = null;
+        Integer withVibrator = null;
+        for (Map.Entry<Integer, Integer> entry : deviceToSlot.entrySet()) {
+            if (entry.getValue() != slot)
+                continue;
+            int devId = entry.getKey();
+            if (devId == OSC_DEVICE_ID)
+                return OSC_DEVICE_ID;
+            if (firstPhysical == null)
+                firstPhysical = devId;
+            if (withVibrator == null) {
+                android.view.InputDevice d = android.view.InputDevice.getDevice(devId);
+                if (d != null) {
+                    Vibrator v = d.getVibrator();
+                    if (v != null && v.hasVibrator())
+                        withVibrator = devId;
+                }
+            }
+        }
+        return withVibrator != null ? withVibrator : firstPhysical;
+    }
+
+    /**
+     * "Identify this pad" buzz for the in-game Players controller-test panel. Fires a short, firm
+     * rumble on the slot's owner device, going STRAIGHT to {@link #dispatchControllerVibration} so it
+     * bypasses the per-container vibration mode/master gate — this is an explicit user action in the
+     * test panel, not game-driven rumble, so it must work even when in-game vibration is set to Off.
+     * Main-thread only.
+     */
+    public void testRumble(int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
+            return;
+        // strong/weak are raw 0..65535 (same scale the guest sends); dispatchControllerVibration runs
+        // them through rawToAmplitude/applyIntensity exactly like an in-game rumble.
+        dispatchControllerVibration(48000, 32000, 420, slot, false);
+    }
+
+    /**
+     * True when the slot's resolved owner device actually exposes a vibrator (physical pad motor, or
+     * the phone vibrator when OSC owns the slot). Lets the test panel disable the Identify button for
+     * pads with no rumble. Main-thread only.
+     */
+    public boolean slotHasVibrator(int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
+            return false;
+        Integer deviceId = resolveSlotOwnerDeviceId(slot);
+        if (deviceId == null)
+            return false;
+        if (deviceId == OSC_DEVICE_ID) {
+            Vibrator v = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+            return v != null && v.hasVibrator();
+        }
+        android.view.InputDevice d = android.view.InputDevice.getDevice(deviceId);
+        if (d == null)
+            return false;
+        Vibrator v = d.getVibrator();
+        return v != null && v.hasVibrator();
+    }
+
+    /**
+     * Controller-mode dispatch: resolves the same deviceId-owns-slot / OSC-or-no-vibrator phone
+     * fallback that this method always used, then delivers via independent low/high motors
+     * (VibratorManager, API 31+) when the target exposes ≥1 vibrator id, blending to one motor
+     * otherwise. Below API 31 this always blends — identical to the pre-dual-motor behavior.
+     */
+    private void dispatchControllerVibration(int strong, int weak, int duration, int slot, boolean stopping) {
+        // Rumble motors = Single: fold the weak (high-frequency) request onto the strong (low-frequency)
+        // motor at max(strong, weak) and keep the weak motor at 0, so a two-motor target only ever runs
+        // its first motor (dispatchDualMotor never adds a vibrator id for a zero amplitude, and an evdev
+        // FF_RUMBLE upload carries weak = 0). max() rather than a scaled blend: a weak-only cue
+        // (footsteps, engine idle) on the big motor must not drop under its spin-up threshold and
+        // vanish, and the request never exceeds what the game asked of either motor. Single-motor
+        // targets (phone, one vibrator id, the blended fallback) already rumble at max(strong, weak),
+        // so nothing changes for them. Every source lands here: Wine's force feedback and the Players
+        // Identify buzz. Stopping is untouched (both are 0).
+        if (rumbleMotors == RumbleMotors.SINGLE && !stopping) {
+            strong = Math.max(strong, weak);
+            weak = 0;
+        }
+
+        // Which deviceId owns this slot. With descriptor keying one slot can now hold
+        // several sub-device ids for a single physical pad, so resolve to the one that
+        // actually has a vibrator (falling back to OSC / first physical) — for a plain
+        // single-device pad this returns exactly the device it always did.
+        Integer deviceId = resolveSlotOwnerDeviceId(slot);
+
+        android.view.InputDevice device = null;
+        Vibrator fallbackVibrator = null;
+
+        if (deviceId != null && deviceId == OSC_DEVICE_ID) {
+            // OSC is mapped to this slot — use the phone vibrator
+            fallbackVibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+        } else if (deviceId != null) {
+            // Physical controller
+            android.view.InputDevice candidate = android.view.InputDevice.getDevice(deviceId);
+            if (candidate != null) {
+                Vibrator v = candidate.getVibrator();
+                if (v != null && v.hasVibrator()) {
+                    device = candidate;
+                } else {
+                    // Fallback to phone vibrator if OSC is off and no other controller has fallen back
+                    if (!deviceToSlot.containsKey(OSC_DEVICE_ID) && (fallbackSlot == -1 || fallbackSlot == slot)) {
+                        fallbackVibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+                        fallbackSlot = slot;
+                    }
+                }
+            }
+        }
+
+        if (stopping) {
+            if (device != null) stopVibrationTarget(device);
+            if (fallbackVibrator != null) fallbackVibrator.cancel();
+            return;
+        }
+
+        if (device != null) {
+            if (!dispatchDualMotor(device, strong, weak, duration)) {
+                Vibrator v = device.getVibrator();
+                if (v != null && v.hasVibrator()) {
+                    vibrateBlended(v, strong, weak, duration);
+                }
+            }
+            return;
+        }
+
+        if (fallbackVibrator != null && fallbackVibrator.hasVibrator()) {
+            vibrateBlended(fallbackVibrator, strong, weak, duration);
+        }
+    }
+
+    /** Device-mode dispatch: always the phone's own vibrator, regardless of which slot/controller
+     *  triggered the rumble. Single-motor blend — phones don't expose independent XInput motors. */
+    private void dispatchDeviceVibration(int strong, int weak, int duration, boolean stopping) {
+        Vibrator vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator == null || !vibrator.hasVibrator())
+            return;
+
+        if (stopping) {
+            vibrator.cancel();
+        } else {
+            vibrateBlended(vibrator, strong, weak, duration);
+        }
+    }
+
+    /**
+     * Dual-motor delivery for a physical controller on API 31+: strong (low-frequency) drives the
+     * first vibrator id, weak (high-frequency) drives the second, dispatched together via
+     * CombinedVibration so both motors start in the same frame. Falls back to a single blended
+     * motor when the device exposes exactly one vibrator id. Returns false (caller should fall
+     * back to {@link #vibrateBlended}) when below API 31, the device has no VibratorManager, or
+     * both scaled amplitudes are zero.
+     */
+    private boolean dispatchDualMotor(android.view.InputDevice device, int strong, int weak, long duration) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S)
+            return false;
+
+        android.os.VibratorManager vm = device.getVibratorManager();
+        if (vm == null)
+            return false;
+
+        int[] ids = vm.getVibratorIds();
+        if (ids == null || ids.length == 0)
+            return false;
+
+        // Sort ascending for a deterministic "low motor = ids[0], high motor = ids[1]" assignment.
+        int[] sortedIds = ids.clone();
+        java.util.Arrays.sort(sortedIds);
+
+        int strongAmp = rawToAmplitude(strong);
+        int weakAmp = rawToAmplitude(weak);
+        if (strongAmp == 0 && weakAmp == 0)
+            return false;
+
+        if (sortedIds.length == 1) {
+            Vibrator only = vm.getVibrator(sortedIds[0]);
+            if (only == null) return false;
+            // strongAmp/weakAmp are already intensity-scaled (rawToAmplitude) — just take the max,
+            // no further intensity scaling here.
+            int blended = Math.min(255, Math.max(1, Math.max(strongAmp, weakAmp)));
+            only.vibrate(VibrationEffect.createOneShot(duration, blended));
+            return true;
+        }
+
+        android.os.CombinedVibration.ParallelCombination combo = android.os.CombinedVibration.startParallel();
+        boolean any = false;
+        if (strongAmp > 0) {
+            combo.addVibrator(sortedIds[0], VibrationEffect.createOneShot(duration, strongAmp));
+            any = true;
+        }
+        if (weakAmp > 0) {
+            combo.addVibrator(sortedIds[1], VibrationEffect.createOneShot(duration, weakAmp));
+            any = true;
+        }
+        if (!any) return false;
+
+        vm.vibrate(combo.combine());
+        return true;
+    }
+
+    /** Stops an in-flight dual-motor rumble on a physical controller (VibratorManager cancel on
+     *  API 31+, single-Vibrator cancel otherwise). */
+    private void stopVibrationTarget(android.view.InputDevice device) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            android.os.VibratorManager vm = device.getVibratorManager();
+            if (vm != null) {
+                vm.cancel();
+                return;
+            }
+        }
+        Vibrator v = device.getVibrator();
+        if (v != null) v.cancel();
+    }
+
+    /** Single-motor blend of strong+weak using the pre-dual-motor formula (max of the two, scaled to
+     *  0..255), then applies the per-container intensity. Used for the API<31 fallback and for any
+     *  single-vibrator target (phone, or a controller with exactly one motor id). */
+    private void vibrateBlended(Vibrator vibrator, int strong, int weak, long duration) {
+        int intensity = Math.max(strong, weak);
+        int amplitude = Math.min(255, Math.max(1, (int) ((intensity / 65535.0f) * 255)));
+        int scaled = applyIntensity(amplitude);
+        // Per-container intensity 0 (e.g. vibration set to 0 in the in-game side menu) drives scaled
+        // to 0; VibrationEffect.createOneShot rejects amplitude 0 with IllegalArgumentException and
+        // crashes the vibration-listener thread. Treat 0 as silence — matching the dual-motor path's
+        // `amp > 0` guards and applyIntensity's documented "0 stays 0". Also skips the pre-O legacy
+        // vibrate() so intensity 0 is truly silent, not a full-strength buzz.
+        if (scaled <= 0) return;
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude));
+            vibrator.vibrate(VibrationEffect.createOneShot(duration, scaled));
         } else {
             vibrator.vibrate(duration);
         }
-    } else {
-        vibrator.cancel();
     }
-}
 
-private int clampAmplitude(int value) {
-    return Math.min(255, Math.max(1, (int) ((value / 65535.0f) * 255)));
-}
-
-private boolean isValidSlot(int slot) {
-    return slot >= 0 && slot < MAX_CONTROLLERS;
-}
-
-public boolean isVibrationEnabledForSlot(int slot) {
-    return isValidSlot(slot) && vibrationEnabledSlots[slot];
-}
-
-public void setVibrationEnabledForSlot(int slot, boolean enabled) {
-    if (isValidSlot(slot)) {
-        vibrationEnabledSlots[slot] = enabled;
-        preferences.edit().putBoolean("vibration_slot_" + slot, enabled).apply();
+    /** Raw XInput amplitude (0..65535) -> 0..255, then scaled by the per-container intensity
+     *  (floored at 1 so a non-zero input never quantises away to silence, 0 stays 0). */
+    private int rawToAmplitude(int raw) {
+        if (raw <= 0) return 0;
+        int amplitude = Math.min(255, Math.max(1, (int) ((raw / 65535.0f) * 255)));
+        return applyIntensity(amplitude);
     }
-}
+
+    /** Applies the per-container intensity (0..100) to an already-0..255 amplitude. */
+    private int applyIntensity(int amplitude255) {
+        if (amplitude255 <= 0 || vibrationIntensity <= 0) return 0;
+        int scaled = (amplitude255 * vibrationIntensity) / 100;
+        return Math.min(255, Math.max(1, scaled));
+    }
+
+    public boolean isVibrationEnabledForSlot(int slot) {
+        if (slot >= 0 && slot < MAX_CONTROLLERS)
+            return vibrationEnabledSlots[slot];
+        return false;
+    }
+
+    public void setVibrationEnabledForSlot(int slot, boolean enabled) {
+        if (slot >= 0 && slot < MAX_CONTROLLERS) {
+            vibrationEnabledSlots[slot] = enabled;
+            preferences.edit().putBoolean("vibration_slot_" + slot, enabled).apply();
+        }
+    }
+
+    /** Master controller-vibration switch (persisted globally). Off = ALL controller rumble suppressed. */
+    public boolean isVibrationMasterEnabled() {
+        return vibrationMasterEnabled;
+    }
+
+    public void setVibrationMasterEnabled(boolean enabled) {
+        vibrationMasterEnabled = enabled;
+        preferences.edit().putBoolean("vibration_master_enabled", enabled).apply();
+    }
+
+    /** Per-container rumble mode/intensity, pushed once at launch (setupUI, after the Container is
+     *  resolved) and again live from the in-game drawer / container editor. NOT persisted here —
+     *  Container.setVibrationMode/setVibrationIntensity is the source of truth; this is just the
+     *  live cache triggerVibration reads on the dispatch thread. Invalid mode falls back to
+     *  Controller (matches Container's own default) rather than silently doing nothing.
+     */
+    public void setVibrationTuning(int mode, int intensity) {
+        vibrationMode = (mode < VIBRATION_MODE_OFF || mode > VIBRATION_MODE_BOTH) ? VIBRATION_MODE_CONTROLLER : mode;
+        vibrationIntensity = Math.min(100, Math.max(0, intensity));
+    }
+
+    /** Per-container Rumble motors (RumbleMotors.BOTH / SINGLE), pushed at launch (setupUI) and live
+     *  from the in-game drawer. Not persisted here (Container/shortcut own it). Switching to Single
+     *  stops any rumble in flight on the physical pads, so a long effect started on both motors
+     *  doesn't keep the second one running until the game's next update. */
+    public void setRumbleMotors(int motors) {
+        int next = RumbleMotors.sanitize(motors);
+        int previous = rumbleMotors;
+        rumbleMotors = next;
+        if (next == RumbleMotors.SINGLE && previous != RumbleMotors.SINGLE) stopPhysicalRumble();
+    }
+
+    public int getRumbleMotors() {
+        return rumbleMotors;
+    }
+
+    /** Cancels whatever rumble the physical pads are playing (all motors). The phone vibrator has one
+     *  motor and is left alone. Safe from the main thread: deviceToSlot is concurrent, and the
+     *  VibratorManager calls are the same ones testRumble makes from here. */
+    private void stopPhysicalRumble() {
+        for (Integer devId : deviceToSlot.keySet()) {
+            if (devId == null || devId == OSC_DEVICE_ID) continue;
+            android.view.InputDevice device = android.view.InputDevice.getDevice(devId);
+            if (device != null) stopVibrationTarget(device);
+        }
+    }
+
+    public int getVibrationMode() {
+        return vibrationMode;
+    }
+
+    public int getVibrationIntensity() {
+        return vibrationIntensity;
+    }
+
 
     public int getMaxControllers() {
         return MAX_CONTROLLERS;

@@ -522,6 +522,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         initGyroSensors();
         applyGyroConfig();
+        applyControllerConfig();
 
         taskAffinityMask = (short) ProcessHelper.getAffinityMask(container.getCPUList(true));
         taskAffinityMaskWoW64 = (short) ProcessHelper.getAffinityMask(container.getCPUListWoW64(true));
@@ -1330,7 +1331,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     // Per-game settings go to the shortcut when the game was launched from one, otherwise the
     // container — the same keys applyGyroConfig reads back.
-    private void persistGyroExtra(String key, String value) {
+    private void persistControllerExtra(String key, String value) {
         if (shortcut != null) {
             shortcut.putExtra(key, value);
             shortcut.saveData();
@@ -1342,25 +1343,25 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     // Deadzone/smoothing describe the hand and the device, so they always live on the container.
-    private void persistGyroContainerExtra(String key, String value) {
+    private void persistControllerContainerExtra(String key, String value) {
         if (container == null) return;
         container.putExtra(key, value);
         container.saveData();
     }
 
-    private int gyroDp(int dp) {
+    private int uiDp(int dp) {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
-    private TextView gyroLabel(Context context, String text) {
+    private TextView uiLabel(Context context, String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(14);
-        tv.setPadding(0, gyroDp(10), 0, gyroDp(2));
+        tv.setPadding(0, uiDp(10), 0, uiDp(2));
         return tv;
     }
 
-    private Spinner gyroSpinner(Context context, int arrayRes, int selection,
+    private Spinner uiSpinner(Context context, int arrayRes, int selection,
                                 java.util.function.IntConsumer onSelected) {
         Spinner spinner = new Spinner(context);
         ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(context, arrayRes,
@@ -1383,11 +1384,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     // A float slider: `steps` discrete positions between min and max, label shows the live value.
-    private android.widget.SeekBar gyroSlider(Context context, LinearLayout parent, String title,
+    private android.widget.SeekBar uiSlider(Context context, LinearLayout parent, String title,
                                               float min, float max, int steps, float value,
                                               java.util.function.Consumer<Float> onChange,
                                               java.util.function.Consumer<Float> onCommit) {
-        TextView label = gyroLabel(context, title);
+        TextView label = uiLabel(context, title);
         parent.addView(label);
         android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
         seekBar.setMax(steps);
@@ -1431,7 +1432,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         android.widget.ScrollView scroll = new android.widget.ScrollView(context);
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(gyroDp(20), gyroDp(8), gyroDp(20), gyroDp(8));
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
         scroll.addView(root);
 
         Switch swEnabled = new Switch(context);
@@ -1439,16 +1440,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
         swEnabled.setChecked(winHandler.isGyroEnabled());
         swEnabled.setOnCheckedChangeListener((b, checked) -> {
             winHandler.setGyroEnabled(checked);
-            persistGyroExtra("gyroEnabled", checked ? "1" : "0");
+            persistControllerExtra("gyroEnabled", checked ? "1" : "0");
             registerGyroSensor();
         });
         root.addView(swEnabled);
 
-        root.addView(gyroLabel(context, getString(R.string.gyro_target)));
+        root.addView(uiLabel(context, getString(R.string.gyro_target)));
         final Spinner[] modeSpinner = new Spinner[1];
-        root.addView(gyroSpinner(context, R.array.gyro_target_entries, winHandler.getGyroTarget(), pos -> {
+        root.addView(uiSpinner(context, R.array.gyro_target_entries, winHandler.getGyroTarget(), pos -> {
             winHandler.setGyroTarget(pos);
-            persistGyroExtra("gyroTarget", String.valueOf(pos));
+            persistControllerExtra("gyroTarget", String.valueOf(pos));
             // The mouse target forces rate mode (see WinHandler.sanitizeGyroMode); reflect that.
             if (modeSpinner[0] != null) {
                 modeSpinner[0].setSelection(winHandler.getGyroMode(), false);
@@ -1457,47 +1458,47 @@ public class XServerDisplayActivity extends AppCompatActivity {
             registerGyroSensor();
         }));
 
-        root.addView(gyroLabel(context, getString(R.string.gyro_mode)));
-        modeSpinner[0] = gyroSpinner(context, R.array.gyro_mode_entries, winHandler.getGyroMode(), pos -> {
+        root.addView(uiLabel(context, getString(R.string.gyro_mode)));
+        modeSpinner[0] = uiSpinner(context, R.array.gyro_mode_entries, winHandler.getGyroMode(), pos -> {
             winHandler.setGyroMode(pos);
-            persistGyroExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+            persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
             registerGyroSensor();
         });
         modeSpinner[0].setEnabled(winHandler.getGyroTarget() != WinHandler.GYRO_TARGET_MOUSE
                 && gyroRotationSensor != null);
         root.addView(modeSpinner[0]);
 
-        root.addView(gyroLabel(context, getString(R.string.gyro_activator)));
-        root.addView(gyroSpinner(context, R.array.gyro_activator_entries, winHandler.getGyroActivator(), pos -> {
+        root.addView(uiLabel(context, getString(R.string.gyro_activator)));
+        root.addView(uiSpinner(context, R.array.gyro_activator_entries, winHandler.getGyroActivator(), pos -> {
             winHandler.setGyroActivator(pos);
-            persistGyroExtra("gyroActivator", String.valueOf(pos));
+            persistControllerExtra("gyroActivator", String.valueOf(pos));
         }));
 
-        root.addView(gyroLabel(context, getString(R.string.gyro_activation_mode)));
-        root.addView(gyroSpinner(context, R.array.gyro_activation_mode_entries, winHandler.getGyroActivationMode(), pos -> {
+        root.addView(uiLabel(context, getString(R.string.gyro_activation_mode)));
+        root.addView(uiSpinner(context, R.array.gyro_activation_mode_entries, winHandler.getGyroActivationMode(), pos -> {
             winHandler.setGyroActivationMode(pos);
-            persistGyroExtra("gyroActivationMode", String.valueOf(pos));
+            persistControllerExtra("gyroActivationMode", String.valueOf(pos));
         }));
 
-        gyroSlider(context, root, getString(R.string.gyro_sensitivity), 0.1f, 10.0f, 99,
+        uiSlider(context, root, getString(R.string.gyro_sensitivity), 0.1f, 10.0f, 99,
                 winHandler.getGyroSensitivity(),
                 v -> winHandler.setGyroSensitivity(v),
-                v -> persistGyroExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity())));
-        gyroSlider(context, root, getString(R.string.gyro_deadzone), 0.0f, 0.5f, 50,
+                v -> persistControllerExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity())));
+        uiSlider(context, root, getString(R.string.gyro_deadzone), 0.0f, 0.5f, 50,
                 winHandler.getGyroDeadzone(),
                 v -> winHandler.setGyroDeadzone(v),
-                v -> persistGyroContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone())));
-        gyroSlider(context, root, getString(R.string.gyro_smoothing), 0.0f, 0.95f, 19,
+                v -> persistControllerContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone())));
+        uiSlider(context, root, getString(R.string.gyro_smoothing), 0.0f, 0.95f, 19,
                 winHandler.getGyroSmoothing(),
                 v -> winHandler.setGyroSmoothing(v),
-                v -> persistGyroContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing())));
+                v -> persistControllerContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing())));
 
         CheckBox cbInvertX = new CheckBox(context);
         cbInvertX.setText(R.string.gyro_invert_x);
         cbInvertX.setChecked(winHandler.isGyroInvertX());
         cbInvertX.setOnCheckedChangeListener((b, checked) -> {
             winHandler.setGyroInvertX(checked);
-            persistGyroExtra("gyroInvertX", checked ? "1" : "0");
+            persistControllerExtra("gyroInvertX", checked ? "1" : "0");
         });
         root.addView(cbInvertX);
 
@@ -1506,7 +1507,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         cbInvertY.setChecked(winHandler.isGyroInvertY());
         cbInvertY.setOnCheckedChangeListener((b, checked) -> {
             winHandler.setGyroInvertY(checked);
-            persistGyroExtra("gyroInvertY", checked ? "1" : "0");
+            persistControllerExtra("gyroInvertY", checked ? "1" : "0");
         });
         root.addView(cbInvertY);
 
@@ -1518,7 +1519,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         });
         root.addView(btRecenter);
 
-        TextView calibrationStatus = gyroLabel(context, getString(GyroCalibrator.isCalibrated(context)
+        TextView calibrationStatus = uiLabel(context, getString(GyroCalibrator.isCalibrated(context)
                 ? R.string.gyro_calibrated : R.string.gyro_not_calibrated));
         android.widget.Button btCalibrate = new android.widget.Button(context);
         btCalibrate.setText(R.string.gyro_calibrate);
@@ -1557,7 +1558,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         });
         root.addView(btClearCalibration);
 
-        TextView hint = gyroLabel(context, getString(R.string.gyro_hint));
+        TextView hint = uiLabel(context, getString(R.string.gyro_hint));
         hint.setTextSize(12);
         root.addView(hint);
 
@@ -1569,25 +1570,120 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private boolean ownsPrefixLease;
+    // ---- Controller settings resolution (ported from Bannerlator) ---------------------------------
+    // Per-game value (shortcut extra) when launched from a shortcut, else the container's value.
+    private String resolvedControllerExtra(String key, String containerValue) {
+        return shortcut != null ? shortcut.getExtra(key, containerValue) : containerValue;
+    }
+
+    private int resolvedControllerInt(String key, int containerValue) {
+        try {
+            return Integer.parseInt(resolvedControllerExtra(key, String.valueOf(containerValue)));
+        } catch (NumberFormatException e) {
+            return containerValue;
+        }
+    }
+
+    private int resolvedVibrationMode() {
+        return resolvedControllerInt("vibrationMode", container.getVibrationMode());
+    }
+
+    private int resolvedVibrationIntensity() {
+        return Math.max(0, Math.min(100, resolvedControllerInt("vibrationIntensity", container.getVibrationIntensity())));
+    }
+
+    private int resolvedRumbleMotors() {
+        Integer fromShortcut = shortcut != null
+                ? com.winlator.cmod.core.RumbleMotors.parse(shortcut.getExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, "")) : null;
+        return fromShortcut != null ? fromShortcut : container.getRumbleMotors();
+    }
+
+    // Pushes the resolved controller configuration into WinHandler once the container is known.
+    private void applyControllerConfig() {
+        if (winHandler == null || container == null) return;
+        winHandler.setVibrationTuning(resolvedVibrationMode(), resolvedVibrationIntensity());
+        winHandler.setRumbleMotors(resolvedRumbleMotors());
+        Log.i("XServerDisplayActivity", "Rumble motors: "
+                + com.winlator.cmod.core.RumbleMotors.label(winHandler.getRumbleMotors()) + " ("
+                + com.winlator.cmod.core.RumbleMotors.deviceNote() + ")");
+    }
+
     private void showVibrationDialog() {
         if (winHandler == null)
             return;
+        final Context context = this;
 
-        Context context = this;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
+        scroll.addView(root);
+
+        Switch swMaster = new Switch(context);
+        swMaster.setText(R.string.vibration_master);
+        swMaster.setChecked(winHandler.isVibrationMasterEnabled());
+        swMaster.setOnCheckedChangeListener((b, checked) -> winHandler.setVibrationMasterEnabled(checked));
+        root.addView(swMaster);
+
+        root.addView(uiLabel(context, getString(R.string.vibration_mode)));
+        root.addView(uiSpinner(context, R.array.vibration_mode_entries, winHandler.getVibrationMode(), pos -> {
+            winHandler.setVibrationTuning(pos, winHandler.getVibrationIntensity());
+            persistControllerExtra("vibrationMode", String.valueOf(pos));
+        }));
+
+        root.addView(uiLabel(context, getString(R.string.vibration_motors)));
+        root.addView(uiSpinner(context, R.array.vibration_motors_entries, winHandler.getRumbleMotors(), pos -> {
+            winHandler.setRumbleMotors(pos);
+            persistControllerExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, String.valueOf(winHandler.getRumbleMotors()));
+        }));
+
+        TextView intensityLabel = uiLabel(context, "");
+        root.addView(intensityLabel);
+        android.widget.SeekBar sbIntensity = new android.widget.SeekBar(context);
+        sbIntensity.setMax(100);
+        sbIntensity.setProgress(winHandler.getVibrationIntensity());
+        intensityLabel.setText(getString(R.string.vibration_intensity) + ": " + winHandler.getVibrationIntensity() + "%");
+        sbIntensity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                intensityLabel.setText(getString(R.string.vibration_intensity) + ": " + p + "%");
+                if (fromUser) winHandler.setVibrationTuning(winHandler.getVibrationMode(), p);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                persistControllerExtra("vibrationIntensity", String.valueOf(winHandler.getVibrationIntensity()));
+            }
+        });
+        root.addView(sbIntensity);
+
+        root.addView(uiLabel(context, getString(R.string.vibration_slots)));
         int maxControllers = winHandler.getMaxControllers();
-        boolean[] checkedItems = new boolean[maxControllers];
-        String[] items = new String[maxControllers];
-
         for (int i = 0; i < maxControllers; i++) {
-            items[i] = getString(R.string.vibration_slot, i + 1);
-            checkedItems[i] = winHandler.isVibrationEnabledForSlot(i);
+            final int slot = i;
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            CheckBox cb = new CheckBox(context);
+            cb.setText(getString(R.string.vibration_slot, i + 1));
+            cb.setChecked(winHandler.isVibrationEnabledForSlot(i));
+            cb.setOnCheckedChangeListener((b, checked) -> winHandler.setVibrationEnabledForSlot(slot, checked));
+            row.addView(cb, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            android.widget.Button test = new android.widget.Button(context);
+            test.setText(R.string.vibration_test);
+            test.setEnabled(winHandler.slotHasVibrator(i));
+            test.setOnClickListener(v -> winHandler.testRumble(slot));
+            row.addView(test);
+            root.addView(row);
         }
+
+        TextView hint = uiLabel(context, getString(R.string.vibration_hint));
+        hint.setTextSize(12);
+        root.addView(hint);
 
         new androidx.appcompat.app.AlertDialog.Builder(context)
                 .setTitle(R.string.vibration)
-                .setMultiChoiceItems(items, checkedItems, (dialog, which, isChecked) -> {
-                    winHandler.setVibrationEnabledForSlot(which, isChecked);
-                })
+                .setView(scroll)
                 .setPositiveButton(R.string.ok, null)
                 .show();
     }

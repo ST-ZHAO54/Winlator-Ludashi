@@ -43,4 +43,22 @@
         <item>Segurar</item>
         <item>Alternar (toque liga / toque desliga)</item>
     </string-array>
+
+    <string name="vibration_master">Vibração do controle</string>
+    <string name="vibration_mode">Vibrar</string>
+    <string name="vibration_motors">Motores de vibração</string>
+    <string name="vibration_intensity">Intensidade</string>
+    <string name="vibration_slots">Jogadores</string>
+    <string name="vibration_test">Testar</string>
+    <string name="vibration_hint">Modo, motores e intensidade são salvos para este jogo (ou para o contêiner quando não iniciado por atalho). "Único" usa só um motor, o que ajuda controles portáteis cujos analógicos ficam lentos ao vibrar.</string>
+    <string-array name="vibration_mode_entries">
+        <item>Desligado</item>
+        <item>Controle</item>
+        <item>Celular</item>
+        <item>Controle + celular</item>
+    </string-array>
+    <string-array name="vibration_motors_entries">
+        <item>Ambos (como no PC)</item>
+        <item>Único</item>
+    </string-array>
 </resources>
