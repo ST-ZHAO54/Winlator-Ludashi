@@ -21,6 +21,8 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
@@ -98,6 +100,8 @@ import com.winlator.cmod.midi.MidiHandler;
 import com.winlator.cmod.midi.MidiManager;
 import com.winlator.cmod.widget.FrameRating;
 import com.winlator.cmod.widget.SeekBar;
+import com.winlator.cmod.core.GyroCalibrator;
+import android.view.Surface;
 import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
@@ -230,6 +234,43 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private boolean simulateTouchScreen = false;
 
     private SensorManager sensorManager;
+    // Gyro (motion aim) — ported from Bannerlator. Rate samples go to WinHandler.updateGyroData,
+    // orientation ("tilt to aim") samples to updateGyroOrientation. Inert without a gyroscope.
+    private Sensor gyroSensor;
+    private Sensor gyroRotationSensor;
+    private boolean gyroListenerRegistered = false;
+    private int registeredGyroSensorType = -1;
+    private volatile int cachedDisplayRotation = Surface.ROTATION_90;
+    private final float[] gyroRotationMatrix = new float[9];
+    private final float[] gyroRemappedMatrix = new float[9];
+    private final float[] gyroOrientationAngles = new float[3];
+    private final float[] gyroRotationVector = new float[4];
+    // A 180-degree flip between the two landscape sides changes the display rotation WITHOUT a
+    // configuration change, so onConfigurationChanged alone would leave the cached rotation stale.
+    private android.hardware.display.DisplayManager gyroDisplayManager;
+    private final android.hardware.display.DisplayManager.DisplayListener gyroDisplayListener =
+            new android.hardware.display.DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) {}
+        @Override public void onDisplayRemoved(int displayId) {}
+        @Override public void onDisplayChanged(int displayId) { refreshCachedDisplayRotation(); }
+    };
+    private final SensorEventListener gyroListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (winHandler == null) return;
+            int type = event.sensor.getType();
+            if (type == Sensor.TYPE_GYROSCOPE) {
+                dispatchGyroRate(event.values[0], event.values[1]);
+            }
+            else if (type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR) {
+                computeGyroOrientation(event.values);
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        }
+    };
 
     private long startTime;
     private SharedPreferences playtimePrefs;
@@ -263,6 +304,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        refreshCachedDisplayRotation();
         if (sidebarLocales != null && !sidebarLocales.equals(newConfig.getLocales())) {
             sidebarLocales = newConfig.getLocales();
             com.winlator.cmod.ui.UiStrings.invalidate();
@@ -477,6 +519,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         if (shortcut == null) Shortcut.preserveContainerGameSettings(container);
+
+        initGyroSensors();
+        applyGyroConfig();
 
         taskAffinityMask = (short) ProcessHelper.getAffinityMask(container.getCPUList(true));
         taskAffinityMaskWoW64 = (short) ProcessHelper.getAffinityMask(container.getCPUListWoW64(true));
@@ -883,6 +928,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         startTime = System.currentTimeMillis();
         handler.removeCallbacks(savePlaytimeRunnable);
         handler.postDelayed(savePlaytimeRunnable, SAVE_INTERVAL_MS);
+        // onPause dropped the gyro listener so it can't drain the battery in the background.
+        refreshCachedDisplayRotation();
+        reloadGyroBias();
+        registerGyroSensor();
     }
 
     @Override
@@ -903,6 +952,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
+        unregisterGyroSensor();
     }
 
     private void enterPipMode() {
@@ -1059,6 +1109,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
+        unregisterGyroSensor();
+        if (gyroDisplayManager != null) {
+            gyroDisplayManager.unregisterDisplayListener(gyroDisplayListener);
+            gyroDisplayManager = null;
+        }
         runtimeStatusProbeStopped = true;
         if (runtimeStatusProbeThread != null) runtimeStatusProbeThread.interrupt();
         if (winlatorLogcatLogger != null) {
@@ -1097,6 +1152,420 @@ public class XServerDisplayActivity extends AppCompatActivity {
             } else
                 drawerLayout.closeDrawers();
         }
+    }
+
+    // ---- Gyro (motion aim) — ported from Bannerlator (GPL-3.0) -------------------------------------
+
+    // Resolves sensors once. The listener is registered by applyGyroConfig, after the container (and
+    // so the gyro config) is known; onResume re-registers it, onPause drops it.
+    private void initGyroSensors() {
+        if (sensorManager == null)
+            sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensorManager != null) {
+            gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            // Orientation mode: game rotation vector first (no magnetometer, so a magnetic case can't
+            // drag the aim), plain rotation vector as the fallback, null when the device has neither.
+            gyroRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+            if (gyroRotationSensor == null)
+                gyroRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        }
+        Log.i("XServerGyro", "Gyroscope sensor " + (gyroSensor != null ? "found: " + gyroSensor.getName() : "not available"));
+        Log.i("XServerGyro", "Rotation-vector sensor " + (gyroRotationSensor != null ? "found: " + gyroRotationSensor.getName() : "not available"));
+        refreshCachedDisplayRotation();
+        if (gyroDisplayManager == null && (gyroSensor != null || gyroRotationSensor != null)) {
+            gyroDisplayManager = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (gyroDisplayManager != null)
+                gyroDisplayManager.registerDisplayListener(gyroDisplayListener, handler);
+        }
+    }
+
+    // Resolves the whole gyro config ONCE and pushes it into WinHandler in a single call.
+    // enabled/target/activator/mode/sensitivity/invert are per-game (the shortcut extra wins, else the
+    // container value); deadzone/smoothing are container-only (they describe the hand and device).
+    private void applyGyroConfig() {
+        if (winHandler == null || container == null) return;
+        boolean gyroOn = container.isGyroEnabled();
+        int gyroTarget = container.getGyroTarget();
+        int gyroActivator = container.getGyroActivator();
+        int gyroActivationMode = container.getGyroActivationMode();
+        int gyroMode = container.getGyroMode();
+        float gyroSensitivity = container.getGyroSensitivity();
+        boolean gyroInvertX = container.isGyroInvertX();
+        boolean gyroInvertY = container.isGyroInvertY();
+        if (shortcut != null) {
+            gyroOn = shortcut.getExtra("gyroEnabled", gyroOn ? "1" : "0").equals("1");
+            gyroInvertX = shortcut.getExtra("gyroInvertX", gyroInvertX ? "1" : "0").equals("1");
+            gyroInvertY = shortcut.getExtra("gyroInvertY", gyroInvertY ? "1" : "0").equals("1");
+            try {
+                gyroTarget = Integer.parseInt(shortcut.getExtra("gyroTarget", String.valueOf(gyroTarget)));
+                gyroActivator = Integer.parseInt(shortcut.getExtra("gyroActivator", String.valueOf(gyroActivator)));
+                gyroActivationMode = Integer.parseInt(shortcut.getExtra("gyroActivationMode", String.valueOf(gyroActivationMode)));
+                gyroMode = Integer.parseInt(shortcut.getExtra("gyroMode", String.valueOf(gyroMode)));
+            } catch (NumberFormatException e) {}
+            try {
+                gyroSensitivity = Float.parseFloat(shortcut.getExtra("gyroSensitivity", String.valueOf(gyroSensitivity)));
+            } catch (NumberFormatException e) {}
+        }
+        // Orientation mode needs a rotation-vector sensor this device may not have: run rate mode, but
+        // don't rewrite the stored choice.
+        if (gyroMode == WinHandler.GYRO_MODE_ORIENTATION && gyroRotationSensor == null) {
+            Log.i("XServerGyro", "Gyro orientation mode requested but no rotation-vector sensor — running rate mode");
+            gyroMode = WinHandler.GYRO_MODE_RATE;
+        }
+        winHandler.applyGyroTuning(gyroOn, gyroTarget, gyroActivator, gyroActivationMode, gyroMode,
+                gyroSensitivity, container.getGyroDeadzone(), container.getGyroSmoothing(), gyroInvertX, gyroInvertY);
+        reloadGyroBias();
+        registerGyroSensor();
+    }
+
+    // Re-reads the calibration bias from the global prefs. GyroCalibrator honours a device stamp, so a
+    // bias restored from another phone comes back 0.
+    private void reloadGyroBias() {
+        if (winHandler == null || gyroSensor == null) return;
+        float[] bias = new float[2];
+        GyroCalibrator.loadBias(this, bias);
+        winHandler.setGyroBias(bias[0], bias[1]);
+    }
+
+    // Idempotent; a no-op without a sensor or while the gyro is switched off (no battery drain).
+    // Rate mode registers the gyroscope, orientation mode the rotation vector. The early-out compares
+    // the sensor TYPE so a mid-session mode change actually swaps the sensor.
+    private void registerGyroSensor() {
+        if (sensorManager == null || winHandler == null) return;
+        if (!winHandler.isGyroEnabled()) {
+            unregisterGyroSensor();
+            return;
+        }
+        boolean orientationMode = winHandler.getGyroMode() == WinHandler.GYRO_MODE_ORIENTATION
+                && gyroRotationSensor != null;
+        Sensor sensor = orientationMode ? gyroRotationSensor : gyroSensor;
+        if (sensor == null) return;
+        if (gyroListenerRegistered && registeredGyroSensorType == sensor.getType()) return;
+        if (gyroListenerRegistered) sensorManager.unregisterListener(gyroListener);
+        sensorManager.registerListener(gyroListener, sensor, SensorManager.SENSOR_DELAY_GAME);
+        gyroListenerRegistered = true;
+        registeredGyroSensorType = sensor.getType();
+        winHandler.resetGyroRuntimeState();
+    }
+
+    private void unregisterGyroSensor() {
+        if (sensorManager == null || !gyroListenerRegistered) return;
+        sensorManager.unregisterListener(gyroListener);
+        gyroListenerRegistered = false;
+        registeredGyroSensorType = -1;
+        // With the listener gone nothing arrives to un-latch a toggled-on gyro, so clear it here or the
+        // overlay would stay frozen into the last gamepad state the game saw.
+        if (winHandler != null) winHandler.resetGyroRuntimeState();
+    }
+
+    // Rate samples are raw device axes. Bannerlator's mapping (x -> stick X, y -> stick Y) is the one
+    // for ROTATION_90 (the usual sensorLandscape pose); the other rotations are mapped onto it so
+    // flipping the phone to the other landscape side doesn't invert the aim.
+    private void dispatchGyroRate(float gx, float gy) {
+        switch (cachedDisplayRotation) {
+            case Surface.ROTATION_0:
+                winHandler.updateGyroData(-gy, gx);
+                break;
+            case Surface.ROTATION_180:
+                winHandler.updateGyroData(gy, -gx);
+                break;
+            case Surface.ROTATION_270:
+                winHandler.updateGyroData(-gx, -gy);
+                break;
+            default:
+                winHandler.updateGyroData(gx, gy);
+                break;
+        }
+    }
+
+    // Rotation-vector sample -> yaw/pitch in radians, remapped so the axes follow the SCREEN.
+    private void computeGyroOrientation(float[] rotationVector) {
+        if (winHandler == null) return;
+        // Some Samsung builds hand out 5+ components and getRotationMatrixFromVector then throws.
+        float[] vector = rotationVector;
+        if (rotationVector.length > 4) {
+            System.arraycopy(rotationVector, 0, gyroRotationVector, 0, 4);
+            vector = gyroRotationVector;
+        }
+        SensorManager.getRotationMatrixFromVector(gyroRotationMatrix, vector);
+        int axisX = SensorManager.AXIS_X;
+        int axisY = SensorManager.AXIS_Y;
+        switch (cachedDisplayRotation) {
+            case Surface.ROTATION_90:
+                axisX = SensorManager.AXIS_Y;
+                axisY = SensorManager.AXIS_MINUS_X;
+                break;
+            case Surface.ROTATION_180:
+                axisX = SensorManager.AXIS_MINUS_X;
+                axisY = SensorManager.AXIS_MINUS_Y;
+                break;
+            case Surface.ROTATION_270:
+                axisX = SensorManager.AXIS_MINUS_Y;
+                axisY = SensorManager.AXIS_X;
+                break;
+            default:
+                break;
+        }
+        SensorManager.remapCoordinateSystem(gyroRotationMatrix, axisX, axisY, gyroRemappedMatrix);
+        SensorManager.getOrientation(gyroRemappedMatrix, gyroOrientationAngles);
+        winHandler.updateGyroOrientation(gyroOrientationAngles[0], gyroOrientationAngles[1]);
+    }
+
+    // Refreshed on rotation events only — never from the sample path (it's a binder call).
+    private void refreshCachedDisplayRotation() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.Display display = getDisplay();
+                if (display != null) {
+                    cachedDisplayRotation = display.getRotation();
+                    return;
+                }
+            }
+            cachedDisplayRotation = getWindowManager().getDefaultDisplay().getRotation();
+        }
+        catch (Exception e) {
+            // Keep the previous value; a stale remap beats a crashed activity.
+        }
+    }
+
+    // Per-game settings go to the shortcut when the game was launched from one, otherwise the
+    // container — the same keys applyGyroConfig reads back.
+    private void persistGyroExtra(String key, String value) {
+        if (shortcut != null) {
+            shortcut.putExtra(key, value);
+            shortcut.saveData();
+        }
+        else if (container != null) {
+            container.putExtra(key, value);
+            container.saveData();
+        }
+    }
+
+    // Deadzone/smoothing describe the hand and the device, so they always live on the container.
+    private void persistGyroContainerExtra(String key, String value) {
+        if (container == null) return;
+        container.putExtra(key, value);
+        container.saveData();
+    }
+
+    private int gyroDp(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView gyroLabel(Context context, String text) {
+        TextView tv = new TextView(context);
+        tv.setText(text);
+        tv.setTextSize(14);
+        tv.setPadding(0, gyroDp(10), 0, gyroDp(2));
+        return tv;
+    }
+
+    private Spinner gyroSpinner(Context context, int arrayRes, int selection,
+                                java.util.function.IntConsumer onSelected) {
+        Spinner spinner = new Spinner(context);
+        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(context, arrayRes,
+                android.R.layout.simple_spinner_item);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(Math.max(0, Math.min(selection, adapter.getCount() - 1)), false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean first = true;
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                // Spinner fires once on layout for the initial selection — skip that one.
+                if (first) { first = false; if (position == selection) return; }
+                onSelected.accept(position);
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        return spinner;
+    }
+
+    // A float slider: `steps` discrete positions between min and max, label shows the live value.
+    private android.widget.SeekBar gyroSlider(Context context, LinearLayout parent, String title,
+                                              float min, float max, int steps, float value,
+                                              java.util.function.Consumer<Float> onChange,
+                                              java.util.function.Consumer<Float> onCommit) {
+        TextView label = gyroLabel(context, title);
+        parent.addView(label);
+        android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
+        seekBar.setMax(steps);
+        int progress = Math.round((value - min) / (max - min) * steps);
+        seekBar.setProgress(Math.max(0, Math.min(steps, progress)));
+        label.setText(String.format(java.util.Locale.US, "%s: %.2f", title, value));
+        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            private float current(android.widget.SeekBar sb) {
+                return min + (max - min) * sb.getProgress() / (float) steps;
+            }
+            @Override
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                float v = current(sb);
+                label.setText(String.format(java.util.Locale.US, "%s: %.2f", title, v));
+                if (fromUser) onChange.accept(v);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                onCommit.accept(current(sb));
+            }
+        });
+        parent.addView(seekBar);
+        return seekBar;
+    }
+
+    private void showGyroDialog() {
+        if (winHandler == null)
+            return;
+        final Context context = this;
+
+        if (gyroSensor == null && gyroRotationSensor == null) {
+            new androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle(R.string.gyroscope)
+                    .setMessage(R.string.gyro_not_available)
+                    .setPositiveButton(R.string.ok, null)
+                    .show();
+            return;
+        }
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(gyroDp(20), gyroDp(8), gyroDp(20), gyroDp(8));
+        scroll.addView(root);
+
+        Switch swEnabled = new Switch(context);
+        swEnabled.setText(R.string.gyro_enable);
+        swEnabled.setChecked(winHandler.isGyroEnabled());
+        swEnabled.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroEnabled(checked);
+            persistGyroExtra("gyroEnabled", checked ? "1" : "0");
+            registerGyroSensor();
+        });
+        root.addView(swEnabled);
+
+        root.addView(gyroLabel(context, getString(R.string.gyro_target)));
+        final Spinner[] modeSpinner = new Spinner[1];
+        root.addView(gyroSpinner(context, R.array.gyro_target_entries, winHandler.getGyroTarget(), pos -> {
+            winHandler.setGyroTarget(pos);
+            persistGyroExtra("gyroTarget", String.valueOf(pos));
+            // The mouse target forces rate mode (see WinHandler.sanitizeGyroMode); reflect that.
+            if (modeSpinner[0] != null) {
+                modeSpinner[0].setSelection(winHandler.getGyroMode(), false);
+                modeSpinner[0].setEnabled(pos != WinHandler.GYRO_TARGET_MOUSE && gyroRotationSensor != null);
+            }
+            registerGyroSensor();
+        }));
+
+        root.addView(gyroLabel(context, getString(R.string.gyro_mode)));
+        modeSpinner[0] = gyroSpinner(context, R.array.gyro_mode_entries, winHandler.getGyroMode(), pos -> {
+            winHandler.setGyroMode(pos);
+            persistGyroExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+            registerGyroSensor();
+        });
+        modeSpinner[0].setEnabled(winHandler.getGyroTarget() != WinHandler.GYRO_TARGET_MOUSE
+                && gyroRotationSensor != null);
+        root.addView(modeSpinner[0]);
+
+        root.addView(gyroLabel(context, getString(R.string.gyro_activator)));
+        root.addView(gyroSpinner(context, R.array.gyro_activator_entries, winHandler.getGyroActivator(), pos -> {
+            winHandler.setGyroActivator(pos);
+            persistGyroExtra("gyroActivator", String.valueOf(pos));
+        }));
+
+        root.addView(gyroLabel(context, getString(R.string.gyro_activation_mode)));
+        root.addView(gyroSpinner(context, R.array.gyro_activation_mode_entries, winHandler.getGyroActivationMode(), pos -> {
+            winHandler.setGyroActivationMode(pos);
+            persistGyroExtra("gyroActivationMode", String.valueOf(pos));
+        }));
+
+        gyroSlider(context, root, getString(R.string.gyro_sensitivity), 0.1f, 10.0f, 99,
+                winHandler.getGyroSensitivity(),
+                v -> winHandler.setGyroSensitivity(v),
+                v -> persistGyroExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity())));
+        gyroSlider(context, root, getString(R.string.gyro_deadzone), 0.0f, 0.5f, 50,
+                winHandler.getGyroDeadzone(),
+                v -> winHandler.setGyroDeadzone(v),
+                v -> persistGyroContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone())));
+        gyroSlider(context, root, getString(R.string.gyro_smoothing), 0.0f, 0.95f, 19,
+                winHandler.getGyroSmoothing(),
+                v -> winHandler.setGyroSmoothing(v),
+                v -> persistGyroContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing())));
+
+        CheckBox cbInvertX = new CheckBox(context);
+        cbInvertX.setText(R.string.gyro_invert_x);
+        cbInvertX.setChecked(winHandler.isGyroInvertX());
+        cbInvertX.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroInvertX(checked);
+            persistGyroExtra("gyroInvertX", checked ? "1" : "0");
+        });
+        root.addView(cbInvertX);
+
+        CheckBox cbInvertY = new CheckBox(context);
+        cbInvertY.setText(R.string.gyro_invert_y);
+        cbInvertY.setChecked(winHandler.isGyroInvertY());
+        cbInvertY.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroInvertY(checked);
+            persistGyroExtra("gyroInvertY", checked ? "1" : "0");
+        });
+        root.addView(cbInvertY);
+
+        android.widget.Button btRecenter = new android.widget.Button(context);
+        btRecenter.setText(R.string.gyro_recenter);
+        btRecenter.setOnClickListener(v -> {
+            winHandler.recenterGyroOrientation();
+            Toast.makeText(context, R.string.gyro_recentered, Toast.LENGTH_SHORT).show();
+        });
+        root.addView(btRecenter);
+
+        TextView calibrationStatus = gyroLabel(context, getString(GyroCalibrator.isCalibrated(context)
+                ? R.string.gyro_calibrated : R.string.gyro_not_calibrated));
+        android.widget.Button btCalibrate = new android.widget.Button(context);
+        btCalibrate.setText(R.string.gyro_calibrate);
+        btCalibrate.setEnabled(gyroSensor != null);
+        btCalibrate.setOnClickListener(v -> {
+            btCalibrate.setEnabled(false);
+            calibrationStatus.setText(R.string.gyro_calibrating);
+            // The game's own listener would keep injecting while the user holds still; drop it for
+            // the duration of the pass and put it back afterwards.
+            unregisterGyroSensor();
+            GyroCalibrator.calibrate(context, result -> {
+                btCalibrate.setEnabled(true);
+                if (result instanceof GyroCalibrator.Result.Success) {
+                    calibrationStatus.setText(R.string.gyro_calibrated);
+                    reloadGyroBias();
+                }
+                else if (result == GyroCalibrator.Result.Moved.INSTANCE) {
+                    calibrationStatus.setText(R.string.gyro_calibration_moved);
+                }
+                else {
+                    calibrationStatus.setText(R.string.gyro_calibration_failed);
+                }
+                registerGyroSensor();
+                return kotlin.Unit.INSTANCE;
+            });
+        });
+        root.addView(calibrationStatus);
+        root.addView(btCalibrate);
+
+        android.widget.Button btClearCalibration = new android.widget.Button(context);
+        btClearCalibration.setText(R.string.gyro_clear_calibration);
+        btClearCalibration.setOnClickListener(v -> {
+            GyroCalibrator.clearBias(context);
+            winHandler.setGyroBias(0.0f, 0.0f);
+            calibrationStatus.setText(R.string.gyro_not_calibrated);
+        });
+        root.addView(btClearCalibration);
+
+        TextView hint = gyroLabel(context, getString(R.string.gyro_hint));
+        hint.setTextSize(12);
+        root.addView(hint);
+
+        new androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle(R.string.gyroscope)
+                .setView(scroll)
+                .setPositiveButton(R.string.ok, null)
+                .show();
     }
 
     private boolean ownsPrefixLease;
@@ -1706,6 +2175,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (btSubVibration != null) {
             btSubVibration.setOnClickListener(v -> {
                 showVibrationDialog();
+                drawerLayout.closeDrawers();
+            });
+        }
+
+        View btSubGyro = findViewById(R.id.BTSubGyro);
+        if (btSubGyro != null) {
+            btSubGyro.setOnClickListener(v -> {
+                showGyroDialog();
                 drawerLayout.closeDrawers();
             });
         }
