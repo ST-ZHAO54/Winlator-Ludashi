@@ -115,6 +115,7 @@ import com.winlator.cmod.widget.VulkanRendererControls;
 import com.winlator.cmod.winhandler.MouseEventFlags;
 import com.winlator.cmod.winhandler.TaskManagerSidebar;
 import com.winlator.cmod.winhandler.WinHandler;
+import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
 import com.winlator.cmod.xenvironment.ImageFs;
 import com.winlator.cmod.xenvironment.XEnvironment;
@@ -426,6 +427,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
+                // The menu owns the controller while it is open: nothing held stays applied in the game.
+                if (winHandler != null) winHandler.neutralizeControllers();
                 if (modernSidebar != null) modernSidebar.onOpened(isPaused);
                 else openSidebarPanel(activeSidebarItemId, activeSidebarPanelId);
             }
@@ -1788,6 +1791,18 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 root.post(rebuild[0]);
             });
             root.addView(reset);
+
+            root.addView(uiLabel(context, getString(R.string.controller_menu_button)));
+            int menuSel = 0;
+            for (int i = 0; i < MENU_BUTTON_KEYCODES.length; i++)
+                if (MENU_BUTTON_KEYCODES[i] == menuButtonKeyCode()) menuSel = i;
+            root.addView(uiSpinner(context, R.array.controller_menu_button_entries, menuSel,
+                    pos -> preferences.edit().putInt(PREF_MENU_BUTTON, MENU_BUTTON_KEYCODES[pos]).apply()));
+
+            android.widget.Button test = new android.widget.Button(context);
+            test.setText(R.string.controller_test);
+            test.setOnClickListener(v -> showControllerTestDialog());
+            root.addView(test);
 
             TextView hint = uiLabel(context, getString(R.string.players_hint));
             hint.setTextSize(12);
@@ -4141,6 +4156,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
         boolean handledByWinHandler = false;
         boolean handledByTouchpadView = false;
+        if (controllerTestActive && controllerTestMotion(event)) return true;
 
         if (winHandler != null) {
             handledByWinHandler = winHandler.onGenericMotionEvent(event);
@@ -4174,8 +4190,132 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 && ExternalController.isControllerKeyEvent(event);
     }
 
+    // ---- Menu button + controller test (ported from Bannerlator) ----
+
+    static final String PREF_MENU_BUTTON = "controller_menu_button_keycode";
+    private static final int[] MENU_BUTTON_KEYCODES = {0, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START,
+            KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR};
+    private boolean menuButtonHeld = false;
+
+    private int menuButtonKeyCode() {
+        return preferences != null ? preferences.getInt(PREF_MENU_BUTTON, 0) : 0;
+    }
+
+    /** An extra controller button chosen by the user also toggles the in-game menu (Guide/Home/Back
+     *  always do). The button is then not passed to the game. */
+    private boolean menuButtonEvent(KeyEvent event) {
+        int kc = event.getKeyCode();
+        int menu = menuButtonKeyCode();
+        if (menu <= 0 || kc != menu || !ExternalController.isControllerKeyEvent(event)) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() > 0) return menuButtonHeld;
+            menuButtonHeld = true;
+            onBackPressed();
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP && menuButtonHeld) {
+            menuButtonHeld = false;
+            return true;
+        }
+        return false;
+    }
+
+    private volatile boolean controllerTestActive = false;
+    private TextView controllerTestText;
+    private final java.util.Map<Integer, ExternalController> controllerTestPads = new java.util.HashMap<>();
+    private static final String[] TEST_BUTTON_NAMES = {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT"};
+
+    /** Live view of what each controller sends. While it is open, controller input goes only here,
+     *  never to the game. */
+    private void showControllerTestDialog() {
+        if (winHandler != null) winHandler.releaseAllControllerInputs();
+        controllerTestPads.clear();
+        controllerTestText = new TextView(this);
+        controllerTestText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        controllerTestText.setTextColor(0xFFFFFFFF);
+        controllerTestText.setPadding(uiDp(20), uiDp(12), uiDp(20), uiDp(12));
+        controllerTestText.setText(R.string.controller_test_hint);
+        controllerTestActive = true;
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.controller_test)
+                .setView(controllerTestText)
+                .setPositiveButton(R.string.ok, null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            controllerTestActive = false;
+            controllerTestText = null;
+            controllerTestPads.clear();
+            if (winHandler != null) winHandler.releaseAllControllerInputs();
+        });
+        // The dialog window gets the pad's key events first; route them to the test view.
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (!ExternalController.isControllerKeyEvent(event)) return false;
+            if (keyCode == KeyEvent.KEYCODE_BACK) return false; // Back closes the test
+            controllerTestKey(event);
+            return true;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().getDecorView().setOnGenericMotionListener((v, event) -> controllerTestMotion(event));
+        }
+    }
+
+    private ExternalController controllerTestPad(int deviceId) {
+        ExternalController pad = controllerTestPads.get(deviceId);
+        if (pad == null) {
+            pad = ExternalController.getController(deviceId);
+            if (pad != null) controllerTestPads.put(deviceId, pad);
+        }
+        return pad;
+    }
+
+    private boolean controllerTestKey(KeyEvent event) {
+        ExternalController pad = controllerTestPad(event.getDeviceId());
+        if (pad == null) return false;
+        if (event.getRepeatCount() == 0) pad.updateStateFromKeyEvent(event);
+        renderControllerTest(pad);
+        return true;
+    }
+
+    private boolean controllerTestMotion(MotionEvent event) {
+        if (!ExternalController.isJoystickDevice(event)) return false;
+        ExternalController pad = controllerTestPad(event.getDeviceId());
+        if (pad == null) return false;
+        pad.updateStateFromMotionEvent(event);
+        renderControllerTest(pad);
+        return true;
+    }
+
+    private void renderControllerTest(ExternalController pad) {
+        TextView tv = controllerTestText;
+        if (tv == null) return;
+        GamepadState st = pad.state;
+        StringBuilder pressed = new StringBuilder();
+        for (int i = 0; i < TEST_BUTTON_NAMES.length; i++)
+            if (st.isPressed(i)) pressed.append(TEST_BUTTON_NAMES[i]).append(' ');
+        String[] dirs = {"Up", "Right", "Down", "Left"};
+        for (int i = 0; i < 4; i++) if (st.dpad[i]) pressed.append("D-").append(dirs[i]).append(' ');
+        java.util.Locale l = java.util.Locale.US;
+        StringBuilder sb = new StringBuilder();
+        sb.append(pad.getName()).append('\n');
+        int slot = -1;
+        if (winHandler != null) {
+            for (WinHandler.PlayerSlotInfo info : winHandler.getPlayerSlotAssignments())
+                if (pad.getId() != null && pad.getId().equals(info.descriptor)) { slot = info.currentSlot; break; }
+        }
+        sb.append(slot >= 0 ? getString(R.string.players_now_player, slot + 1) : getString(R.string.players_now_none)).append("\n\n");
+        sb.append(String.format(l, "Left stick   X %+.2f  Y %+.2f%n", st.thumbLX, st.thumbLY));
+        sb.append(String.format(l, "Right stick  X %+.2f  Y %+.2f%n", st.thumbRX, st.thumbRY));
+        sb.append(String.format(l, "Triggers     L %.2f   R %.2f%n%n", st.triggerL, st.triggerR));
+        sb.append(pressed.length() > 0 ? pressed.toString().trim() : "\u2014");
+        tv.setText(sb.toString());
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (controllerTestActive && ExternalController.isControllerKeyEvent(event) && controllerTestKey(event))
+            return true;
+        if (menuButtonEvent(event)) return true;
         if (isSidebarKey(event)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
                 onBackPressed();

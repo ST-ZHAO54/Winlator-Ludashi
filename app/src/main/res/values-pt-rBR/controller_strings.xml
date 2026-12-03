@@ -84,4 +84,14 @@
         <item>Ceder: o controle vira o Jogador 1</item>
         <item>Compartilhar: ambos controlam o Jogador 1</item>
     </string-array>
+    <string name="controller_menu_button">Botão extra de menu (Guide/Home/Voltar sempre abrem o menu)</string>
+    <string name="controller_test">Testar controles</string>
+    <string name="controller_test_hint">Pressione os botões e mova os analógicos. Enquanto esta janela estiver aberta, a entrada do controle não chega ao jogo.</string>
+    <string-array name="controller_menu_button_entries">
+        <item>Nenhum</item>
+        <item>Select / View</item>
+        <item>Start / Menu</item>
+        <item>Clique do analógico esquerdo (L3)</item>
+        <item>Clique do analógico direito (R3)</item>
+    </string-array>
 </resources>
