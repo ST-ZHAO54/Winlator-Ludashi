@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.content.Context;
+import android.hardware.input.InputManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.content.SharedPreferences;
@@ -954,6 +955,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
         unregisterGyroSensor();
+        // Nothing may stay held while the game is paused: a button still down when the guest stops
+        // answering would come back pressed.
+        if (winHandler != null && inputControlsView != null) winHandler.releaseAllControllerInputs();
     }
 
     private void enterPipMode() {
@@ -1111,6 +1115,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     protected void onDestroy() {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
         unregisterGyroSensor();
+        unregisterControllerHotplugWatcher();
         if (gyroDisplayManager != null) {
             gyroDisplayManager.unregisterDisplayListener(gyroDisplayListener);
             gyroDisplayManager = null;
@@ -1603,9 +1608,198 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (winHandler == null || container == null) return;
         winHandler.setVibrationTuning(resolvedVibrationMode(), resolvedVibrationIntensity());
         winHandler.setRumbleMotors(resolvedRumbleMotors());
+        // Auto-hide implies YIELD: a connecting pad takes the on-screen pad's slot so the overlay can hide.
+        winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad()
+                ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+        registerControllerHotplugWatcher();
         Log.i("XServerDisplayActivity", "Rumble motors: "
                 + com.winlator.cmod.core.RumbleMotors.label(winHandler.getRumbleMotors()) + " ("
                 + com.winlator.cmod.core.RumbleMotors.deviceNote() + ")");
+    }
+
+    // ---- Player slots (ported from Bannerlator) ----
+
+    private String resolvedControllerSlotOverridesJson() {
+        String fallback = container != null ? container.getControllerSlotOverrides() : "{}";
+        if (shortcut == null) return fallback;
+        return shortcut.getExtra("controllerSlotOverrides", fallback);
+    }
+
+    private int resolvedOnScreenControllerMode() {
+        int fallback = container != null ? container.getOnScreenControllerMode() : Container.ON_SCREEN_MODE_DEFAULT;
+        int v = resolvedControllerInt("onScreenControllerMode", fallback);
+        return (v < Container.ON_SCREEN_MODE_KEEP || v > Container.ON_SCREEN_MODE_SHARE) ? fallback : v;
+    }
+
+    private boolean resolvedAutoHideControlsOnPad() {
+        boolean fallback = container != null && container.isAutoHideControlsOnPad();
+        return "1".equals(resolvedControllerExtra("autoHideControlsOnPad", fallback ? "1" : "0"));
+    }
+
+    /** Launch worker thread: seats the on-screen pad on the main thread and waits for it, at most 2 s. */
+    private void seatOnScreenPadBeforeBoot() {
+        final java.util.concurrent.CountDownLatch seated = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                if (winHandler != null) winHandler.seatOnScreenPadAtBoot();
+            } finally {
+                seated.countDown();
+            }
+        });
+        try {
+            if (!seated.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                Log.w("XServerDisplayActivity", "on-screen pad not seated before boot (main thread busy)");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private InputManager.InputDeviceListener controllerHotplugWatcher;
+
+    /** Re-evaluates auto-hide after a pad connects or leaves (after WinHandler's 400 ms debounce). */
+    private void registerControllerHotplugWatcher() {
+        if (controllerHotplugWatcher != null) return;
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im == null) return;
+        final Runnable reevaluate = this::updateAutoHideForControllers;
+        controllerHotplugWatcher = new InputManager.InputDeviceListener() {
+            private void later() {
+                handler.removeCallbacks(reevaluate);
+                handler.postDelayed(reevaluate, 600);
+            }
+            @Override public void onInputDeviceAdded(int deviceId) { later(); }
+            @Override public void onInputDeviceRemoved(int deviceId) { later(); }
+            @Override public void onInputDeviceChanged(int deviceId) { later(); }
+        };
+        im.registerInputDeviceListener(controllerHotplugWatcher, handler);
+        handler.postDelayed(reevaluate, 600);
+    }
+
+    private void unregisterControllerHotplugWatcher() {
+        if (controllerHotplugWatcher == null) return;
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im != null) im.unregisterInputDeviceListener(controllerHotplugWatcher);
+        controllerHotplugWatcher = null;
+    }
+
+    /** Auto-hide: hide the touch controls while a physical controller holds the on-screen pad's slot,
+     *  and restore them (only if the user had them on) once no controller does. */
+    private void updateAutoHideForControllers() {
+        if (winHandler == null || inputControlsView == null || !resolvedAutoHideControlsOnPad()) return;
+        java.util.List<WinHandler.PlayerSlotInfo> slots = winHandler.getPlayerSlotAssignments();
+        int oscHomeSlot = 0;
+        for (WinHandler.PlayerSlotInfo s : slots) {
+            if (s.isOnScreen) { if (s.override >= 0) oscHomeSlot = s.override; break; }
+        }
+        boolean padTakingOver = false;
+        for (WinHandler.PlayerSlotInfo s : slots) {
+            if (s.isGameController && s.currentSlot >= 0 && s.currentSlot == oscHomeSlot) { padTakingOver = true; break; }
+        }
+        boolean userWantsControls = preferences.getBoolean("show_touchscreen_controls_enabled", false);
+        if (padTakingOver) {
+            if (inputControlsView.isShowTouchscreenControls()) {
+                if (timeoutHandler != null && hideControlsRunnable != null) timeoutHandler.removeCallbacks(hideControlsRunnable);
+                inputControlsView.setShowTouchscreenControls(false);
+                inputControlsView.invalidate();
+                winHandler.sendGamepadState();
+                Log.d("XServerDisplayActivity", "auto-hide: controller took the on-screen slot -> hiding touch controls");
+            }
+        } else if (userWantsControls && !inputControlsView.isShowTouchscreenControls()) {
+            inputControlsView.setShowTouchscreenControls(true);
+            inputControlsView.invalidate();
+            winHandler.sendGamepadState();
+            if (preferences.getBoolean("touchscreen_timeout_enabled", false)) startTouchscreenTimeout();
+            Log.d("XServerDisplayActivity", "auto-hide: no controller on the on-screen slot -> restoring touch controls");
+        }
+    }
+
+    private void persistControllerSlotOverrides() {
+        if (winHandler == null) return;
+        persistControllerExtra("controllerSlotOverrides",
+                WinHandler.buildSlotOverridesJson(winHandler.getManualSlotOverrides()));
+    }
+
+    private void showPlayersDialog() {
+        if (winHandler == null) return;
+        final Context context = this;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        final LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
+        scroll.addView(root);
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            root.removeAllViews();
+            java.util.List<WinHandler.PlayerSlotInfo> slots = winHandler.getPlayerSlotAssignments();
+            if (slots.isEmpty()) root.addView(uiLabel(context, getString(R.string.players_none)));
+            for (final WinHandler.PlayerSlotInfo info : slots) {
+                String now = info.currentSlot >= 0
+                        ? getString(R.string.players_now_player, info.currentSlot + 1)
+                        : getString(R.string.players_now_none);
+                String name = info.isOnScreen ? getString(R.string.players_on_screen) : info.displayName;
+                TextView title = uiLabel(context, name + "  \u2014  " + now);
+                title.setTextColor(0xFFFFFFFF);
+                root.addView(title);
+
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                // Spinner positions: 0 Auto, 1..4 Player 1..4, 5 Ignore.
+                int sel = info.override == WinHandler.SLOT_IGNORE ? 5 : (info.override >= 0 ? info.override + 1 : 0);
+                Spinner sp = uiSpinner(context, R.array.players_slot_entries, sel, pos -> {
+                    int desired = pos == 0 ? -1 : (pos == 5 ? WinHandler.SLOT_IGNORE : pos - 1);
+                    if (desired == info.override) return;
+                    winHandler.setDeviceSlotAssignment(info.descriptor, desired);
+                    persistControllerSlotOverrides();
+                    updateAutoHideForControllers();
+                    root.post(rebuild[0]);
+                });
+                row.addView(sp, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                if (!info.isOnScreen && info.currentSlot >= 0) {
+                    android.widget.Button identify = new android.widget.Button(context);
+                    identify.setText(R.string.players_identify);
+                    identify.setOnClickListener(v -> winHandler.testRumble(info.currentSlot));
+                    row.addView(identify);
+                }
+                root.addView(row);
+            }
+
+            root.addView(uiLabel(context, getString(R.string.players_on_screen_mode)));
+            root.addView(uiSpinner(context, R.array.players_on_screen_mode_entries, resolvedOnScreenControllerMode(), pos -> {
+                persistControllerExtra("onScreenControllerMode", String.valueOf(pos));
+                winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad() ? Container.ON_SCREEN_MODE_YIELD : pos);
+            }));
+
+            CheckBox cbAutoHide = new CheckBox(context);
+            cbAutoHide.setText(R.string.players_auto_hide);
+            cbAutoHide.setChecked(resolvedAutoHideControlsOnPad());
+            cbAutoHide.setOnCheckedChangeListener((b, checked) -> {
+                persistControllerExtra("autoHideControlsOnPad", checked ? "1" : "0");
+                winHandler.setOnScreenControllerMode(checked ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+                updateAutoHideForControllers();
+            });
+            root.addView(cbAutoHide);
+
+            android.widget.Button reset = new android.widget.Button(context);
+            reset.setText(R.string.players_reset_input);
+            reset.setOnClickListener(v -> {
+                winHandler.resetInputPipeline();
+                updateAutoHideForControllers();
+                root.post(rebuild[0]);
+            });
+            root.addView(reset);
+
+            TextView hint = uiLabel(context, getString(R.string.players_hint));
+            hint.setTextSize(12);
+            root.addView(hint);
+        };
+        rebuild[0].run();
+
+        new androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle(R.string.players)
+                .setView(scroll)
+                .setPositiveButton(R.string.ok, null)
+                .show();
     }
 
     private void showVibrationDialog() {
@@ -1913,6 +2107,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (devInputDir.exists() || devInputDir.mkdirs()) {
 
         }
+
+        // Player slots (ported from Bannerlator): push the per-game/container manual pins first, then
+        // seat every connected controller and the on-screen pad BEFORE Wine boots, so games that only
+        // enumerate controllers at startup see them, each on its remembered player slot.
+        winHandler.setManualSlotOverrides(WinHandler.parseSlotOverridesJson(resolvedControllerSlotOverridesJson()));
+        winHandler.preAssignConnectedControllers();
+        seatOnScreenPadBeforeBoot();
+        Log.i("XServerDisplayActivity", "Controller slots held at boot: " + winHandler.getUsedSlotsSnapshot());
 
         if (exiting.get()) return;
         environment.startEnvironmentComponents();
@@ -2271,6 +2473,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (btSubVibration != null) {
             btSubVibration.setOnClickListener(v -> {
                 showVibrationDialog();
+                drawerLayout.closeDrawers();
+            });
+        }
+
+        View btSubPlayers = findViewById(R.id.BTSubPlayers);
+        if (btSubPlayers != null) {
+            btSubPlayers.setOnClickListener(v -> {
+                showPlayersDialog();
                 drawerLayout.closeDrawers();
             });
         }

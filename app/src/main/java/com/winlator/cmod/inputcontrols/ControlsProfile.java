@@ -82,6 +82,11 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         controllers.remove(controller);
     }
 
+    public java.util.List<ExternalController> getControllers() {
+        if (!controllersLoaded) loadControllers();
+        return java.util.Collections.unmodifiableList(controllers);
+    }
+
     public ExternalController getController(String id) {
         if (!controllersLoaded) loadControllers();
         for (ExternalController controller : controllers) if (controller.getId().equals(id)) return controller;

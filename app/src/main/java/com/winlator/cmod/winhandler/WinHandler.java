@@ -37,6 +37,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +76,47 @@ public class WinHandler {
     private FakeInputWriter[] writers = new FakeInputWriter[MAX_CONTROLLERS];
     private final Map<Integer, Integer> deviceToSlot = new java.util.concurrent.ConcurrentHashMap<>();
     private Set<Integer> usedSlots = new HashSet<>();
+    // Descriptor-keyed slot identity for PHYSICAL controllers (ported from Bannerlator). The Android
+    // deviceId changes on every reconnect and per sub-device, so slots are keyed on the stable device
+    // descriptor instead. OSC is never entered here; it keeps deviceId(-1)->slot in deviceToSlot only.
+    private final Map<String, Integer> descriptorToSlot = new HashMap<>();
+    private final Map<Integer, String> deviceToDescriptor = new HashMap<>();
+
+    // Manual per-device slot overrides from the in-game "Players" dialog (persisted per container in
+    // the controllerSlotOverrides extra). 0..MAX_CONTROLLERS-1 pins a device to that player slot;
+    // SLOT_IGNORE means it never takes a slot; a missing entry means auto (first come, first served).
+    public static final int SLOT_IGNORE = -2;
+    public static final String OSC_DESCRIPTOR = "__osc__";
+    private final Map<String, Integer> manualSlotOverrides = new HashMap<>();
+
+    // Steam Controller (SDL) pads: no Android InputDevice; keyed on a synthetic deviceId at or below
+    // SDL_DEVICE_ID_BASE. Empty unless an SDL backend feeds it.
+    public static final int SDL_DEVICE_ID_BASE = -1000;
+    public static final int VALVE_VENDOR_ID = 0x28DE;
+    private final Map<Integer, ExternalController> sdlPads = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // Shared player slots: >=2 contributors on one slot (manual same-slot pins or on-screen SHARE
+    // mode) have their states merged instead of overwriting each other.
+    private final boolean[] slotShared = new boolean[MAX_CONTROLLERS];
+    @SuppressWarnings("unchecked")
+    private final Map<String, GamepadState>[] slotContributions = new HashMap[MAX_CONTROLLERS];
+    private final GamepadState[] slotMerged = new GamepadState[MAX_CONTROLLERS];
+
+    // On-screen controls vs physical pad priority (per container). KEEP: OSC keeps its slot.
+    // YIELD: a newly connected pad takes Player 1 and OSC moves up. SHARE: the pad co-occupies OSC's slot.
+    public static final int ON_SCREEN_MODE_KEEP = 0;
+    public static final int ON_SCREEN_MODE_YIELD = 1;
+    public static final int ON_SCREEN_MODE_SHARE = 2;
+    private volatile int onScreenControllerMode = ON_SCREEN_MODE_KEEP;
+    private int oscYieldSlot = -1;
+
+    // Hot-plug debounce: a Bluetooth flap that re-adds within the window keeps the same slot.
+    private static final long PHYSICAL_DISCONNECT_DEBOUNCE_MS = 400;
+    private static final long OSC_RELEASE_DEBOUNCE_MS = 1500;
+    private final Runnable[] pendingSlotUnplugs = new Runnable[MAX_CONTROLLERS];
+    private boolean onScreenBootSeated = false;
+    private final android.os.Handler inputHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Map<Integer, Runnable> pendingDeviceReleases = new HashMap<>();
     private String fakeInputBasePath;
     private LocalServerSocket vibrationServer;
     private volatile boolean vibrationRunning = false;
@@ -232,6 +275,11 @@ public class WinHandler {
         this.inputDeviceListener = new InputManager.InputDeviceListener() {
             @Override
             public void onInputDeviceAdded(int deviceId) {
+                // A pad appeared (or reconnected): cancel a pending release so a fast reconnect keeps
+                // its slot, then seat it right away so the game sees it before the first input event.
+                cancelPendingDeviceRelease(deviceId);
+                if (!handleOnScreenModeForNewPad(deviceId))
+                    assignConnectedDeviceIfPossible(deviceId, "hotplug");
             }
 
             @Override
@@ -241,11 +289,15 @@ public class WinHandler {
                     resetGyroRuntimeState();
                     gyroTargetController = null;
                 }
-                releaseSlot(deviceId);
+                // Debounced: a real unplug is released after PHYSICAL_DISCONNECT_DEBOUNCE_MS.
+                scheduleDeviceRelease(deviceId);
             }
 
             @Override
             public void onInputDeviceChanged(int deviceId) {
+                // Some pads only advertise full gamepad sources after the first change event.
+                cancelPendingDeviceRelease(deviceId);
+                assignConnectedDeviceIfPossible(deviceId, "changed");
             }
         };
         inputManager.registerInputDeviceListener(inputDeviceListener, null);
@@ -847,6 +899,16 @@ public class WinHandler {
         }
     }
 
+    /** Per-container on-screen-controls priority (KEEP/YIELD/SHARE); invalid values fall back to KEEP. */
+    public void setOnScreenControllerMode(int mode) {
+        onScreenControllerMode = (mode < ON_SCREEN_MODE_KEEP || mode > ON_SCREEN_MODE_SHARE)
+                ? ON_SCREEN_MODE_KEEP : mode;
+    }
+
+    public int getOnScreenControllerMode() {
+        return onScreenControllerMode;
+    }
+
     public int getVibrationMode() {
         return vibrationMode;
     }
@@ -952,56 +1014,6 @@ public class WinHandler {
             } catch (IOException e) {
             }
         });
-    }
-
-    public void sendGamepadState() {
-        final InputControlsView inputControlsView = activity.getInputControlsView();
-        if (inputControlsView == null) return;
-        final ControlsProfile profile = inputControlsView.getProfile();
-        if (profile == null) {
-            releaseSlot(OSC_DEVICE_ID);
-            return;
-        }
-
-        final GamepadState gamepadState = profile.getGamepadState();
-        final boolean useVirtualGamepad = profile.isVirtualGamepad()
-                && inputControlsView.isShowTouchscreenControls();
-
-        if (useVirtualGamepad) {
-            int slot = assignSlot(OSC_DEVICE_ID);
-            if (slot >= 0 && writers[slot] != null) {
-                writers[slot].writeGamepadState(getOutputGamepadState(gamepadState));
-            }
-        } else {
-            releaseSlot(OSC_DEVICE_ID);
-        }
-
-    }
-
-    public void sendGamepadState(ExternalController controller) {
-        if (controller == null)
-            return;
-
-        // Remember the live controller so the gyro can re-push through it between input events.
-        gyroTargetController = controller;
-
-        InputControlsView inputControlsView = activity.getInputControlsView();
-        ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
-        if (profile != null) {
-            ExternalController profileController = profile.getController(controller.getDeviceId());
-            if (profileController != null && profileController.getControllerBindingCount() > 0) {
-                int slot = assignSlot(controller.getDeviceId());
-                if (slot >= 0 && writers[slot] != null) {
-                    writers[slot].writeGamepadState(getOutputGamepadState(controller.remappedState));
-                }
-                return;
-            }
-        }
-
-        int slot = assignSlot(controller.getDeviceId());
-        if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(getOutputGamepadState(controller.state));
-        }
     }
 
     /**
@@ -1573,20 +1585,412 @@ public class WinHandler {
         return Math.max(min, Math.min(max, value));
     }
 
+    public void sendGamepadState() {
+        final InputControlsView inputControlsView = activity.getInputControlsView();
+        if (inputControlsView == null) return;
+        final ControlsProfile profile = inputControlsView.getProfile();
+        if (profile == null) {
+            releaseSlot(OSC_DEVICE_ID);
+            return;
+        }
+
+        final GamepadState gamepadState = profile.getGamepadState();
+        final boolean useVirtualGamepad = profile.isVirtualGamepad()
+                && inputControlsView.isShowTouchscreenControls();
+
+        // Handle virtual gamepad (on-screen controls)
+        if (useVirtualGamepad) {
+            int slot = assignSlot(OSC_DEVICE_ID);
+            writeSlotState(slot, OSC_DEVICE_ID, getOutputGamepadState(gamepadState));
+        } else {
+            releaseSlot(OSC_DEVICE_ID);
+        }
+
+    }
+
+    // Menu owns the controller while the drawer is open; zero tracked pad state and
+    // publish it once so nothing (held stick, pressed button, latched
+    // trigger) stays applied in the guest while the user isn't looking. Preserves
+    // our slot pinning and per-slot rumble tuning (rumble state lives outside
+    // GamepadState and is not touched here).
+    //
+    // Ported from WinNative-Emu/WinNative PR #603.
+    public void neutralizeControllers() {
+        for (ExternalController controller : this.controllers.values()) {
+            if (controller == null) continue;
+            clearGamepadState(controller.state);
+            clearGamepadState(controller.remappedState);
+            int slot = assignSlot(controller.getDeviceId());
+            if (slot >= 0 && slot < MAX_CONTROLLERS && this.writers[slot] != null) {
+                this.writers[slot].writeGamepadState(controller.state);
+            }
+        }
+    }
+
+    private static void clearGamepadState(GamepadState state) {
+        state.thumbLX = 0;
+        state.thumbLY = 0;
+        state.thumbRX = 0;
+        state.thumbRY = 0;
+        state.triggerL = 0;
+        state.triggerR = 0;
+        state.buttons = 0;
+        state.dpad[0] = state.dpad[1] = state.dpad[2] = state.dpad[3] = false;
+    }
+
+    // Re-push every live physical controller's current state through the slot pipeline, re-evaluating
+    // the physical-profile remap gate. Used when the physical lane changes (InputControlsView
+    // .setPhysicalProfile) so a switch to passthrough (raw resumes) or a bound profile (remap/silence)
+    // applies at once instead of waiting for the next input event. Mirrors releaseAllControllerInputs.
+    public void refreshControllerStates() {
+        for (ExternalController controller : controllers.values()) {
+            if (controller != null) sendGamepadState(controller);
+        }
+    }
+
+    public void sendGamepadState(ExternalController controller) {
+        if (controller == null)
+            return;
+
+        // Steam Controller (SDL): no profile lookup. The raw pad object sends its own state; the
+        // bindings view InputControlsView runs for it (same synthetic deviceId, see onSteamPadState)
+        // sends its remapped output.
+        int deviceId = controller.getDeviceId();
+        if (deviceId <= SDL_DEVICE_ID_BASE) {
+            ExternalController sdlPad = sdlPads.get(deviceId);
+            if (sdlPad == null && !deviceToSlot.containsKey(deviceId))
+                return; // gone and already released — never claim a slot for it
+            gyroTargetController = controller;
+            int slot = assignSlot(deviceId);
+            writeSlotState(slot, deviceId,
+                    getOutputGamepadState(controller == sdlPad ? controller.state : controller.remappedState));
+            return;
+        }
+
+        // Remember the live controller so the gyro can re-push through it between input events.
+        gyroTargetController = controller;
+
+        // Check if this controller has bindings in the current profile
+        // If it does, we should NOT send the raw state here, because InputControlsView
+        // will send the remapped state via the no-arg sendGamepadState().
+        InputControlsView inputControlsView = activity.getInputControlsView();
+        ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
+        if (profile != null) {
+            ExternalController profileController = profile.getController(controller.getDeviceId());
+            if (profileController != null && profileController.getControllerBindingCount() > 0) {
+                // If bindings are present, use the remappedState from the controller
+                // This reverts the single-slot consolidation where the no-arg
+                // sendGamepadState()
+                // was solely responsible for sending remapped states.
+                int slot = assignSlot(controller.getDeviceId());
+                writeSlotState(slot, controller.getDeviceId(), getOutputGamepadState(controller.remappedState));
+                return; // Suppress raw state sending if remapped state was sent
+            }
+        }
+
+        int slot = assignSlot(controller.getDeviceId());
+        writeSlotState(slot, controller.getDeviceId(), getOutputGamepadState(controller.state));
+    }
+
+    /**
+     * Writes one contributor's state to a slot, applying the SHARED-slot merge when needed.
+     *
+     * Common case (slot has a single owner — every OSC-only or pad-only session, and every
+     * auto-assigned multi-pad session): slotShared[slot] is false, so this is a plain
+     * writers[slot].writeGamepadState(state) — byte-identical to the pre-sharing code path.
+     *
+     * Shared case (>=2 contributors on the slot — manual same-slot pins or On-screen SHARE mode):
+     * snapshot this contributor's latest state under its descriptor key, then write the MERGE of
+     * every contributor's latest snapshot. The merge ORs all buttons/dpad and takes the
+     * largest-magnitude stick axis / largest trigger, so a neutral frame from one contributor
+     * (notably OSC, which sends a full mostly-neutral state every frame) can NEVER overwrite
+     * another contributor's held input.
+     */
+    private void writeSlotState(int slot, int deviceId, GamepadState state) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS || writers[slot] == null || state == null)
+            return;
+
+        if (!slotShared[slot]) {
+            writers[slot].writeGamepadState(state);
+            return;
+        }
+
+        String key = (deviceId == OSC_DEVICE_ID) ? OSC_DESCRIPTOR : deviceToDescriptor.get(deviceId);
+        if (key == null)
+            key = "dev:" + deviceId;
+
+        Map<String, GamepadState> contrib = slotContributions[slot];
+        if (contrib == null) {
+            contrib = new HashMap<>();
+            slotContributions[slot] = contrib;
+        }
+        GamepadState snap = contrib.get(key);
+        if (snap == null) {
+            snap = new GamepadState();
+            contrib.put(key, snap);
+        }
+        snap.copy(state);
+
+        GamepadState merged = slotMerged[slot];
+        if (merged == null) {
+            merged = new GamepadState();
+            slotMerged[slot] = merged;
+        }
+        mergeContributions(contrib, merged);
+        writers[slot].writeGamepadState(merged);
+    }
+
+    /** Combines every contributor's latest state into {@code out}: buttons and the four D-pad
+     *  directions are OR'd (any device pressing wins); each stick axis takes the value with the
+     *  largest magnitude (the actively-deflected one beats a centred one); each trigger takes the
+     *  max. Neutral contributions therefore drop out of the result entirely. */
+    private void mergeContributions(Map<String, GamepadState> contrib, GamepadState out) {
+        out.reset();
+        for (GamepadState s : contrib.values()) {
+            if (s == null) continue;
+            out.buttons |= s.buttons;
+            for (int i = 0; i < out.dpad.length; i++)
+                out.dpad[i] |= s.dpad[i];
+            if (Math.abs(s.thumbLX) > Math.abs(out.thumbLX)) out.thumbLX = s.thumbLX;
+            if (Math.abs(s.thumbLY) > Math.abs(out.thumbLY)) out.thumbLY = s.thumbLY;
+            if (Math.abs(s.thumbRX) > Math.abs(out.thumbRX)) out.thumbRX = s.thumbRX;
+            if (Math.abs(s.thumbRY) > Math.abs(out.thumbRY)) out.thumbRY = s.thumbRY;
+            if (s.triggerL > out.triggerL) out.triggerL = s.triggerL;
+            if (s.triggerR > out.triggerR) out.triggerR = s.triggerR;
+        }
+    }
+
+    /** Recomputes slotShared[] from live occupancy: a slot is shared when >=2 distinct contributors
+     *  hold it (the OSC virtual pad counted via deviceToSlot, physical pads via descriptorToSlot, which
+     *  is descriptor-keyed so sibling sub-devices of ONE pad count once). Called only when slot
+     *  occupancy changes — never on the per-frame input path. Clears the contribution/merge scratch for
+     *  any slot that is no longer shared so a stale snapshot can't linger. */
+    private void recomputeSharedSlots() {
+        int[] counts = new int[MAX_CONTROLLERS];
+        Integer oscSlot = deviceToSlot.get(OSC_DEVICE_ID);
+        if (oscSlot != null && oscSlot >= 0 && oscSlot < MAX_CONTROLLERS)
+            counts[oscSlot]++;
+        for (Integer s : descriptorToSlot.values())
+            if (s != null && s >= 0 && s < MAX_CONTROLLERS)
+                counts[s]++;
+        for (int i = 0; i < MAX_CONTROLLERS; i++) {
+            boolean shared = counts[i] >= 2;
+            slotShared[i] = shared;
+            if (!shared && slotContributions[i] != null)
+                slotContributions[i].clear();
+        }
+    }
+
+    /** Wipes all shared-slot bookkeeping (flags + contributor/merge scratch). Used by the reset/close
+     *  paths that also clear the slot maps. */
+    private void clearSharedSlotState() {
+        for (int i = 0; i < MAX_CONTROLLERS; i++) {
+            slotShared[i] = false;
+            if (slotContributions[i] != null) slotContributions[i].clear();
+        }
+    }
+
+    /**
+     * On-screen priority for a pad that just connected (onInputDeviceAdded), per the per-container
+     * On-screen mode. KEEP is a no-op (returns false → the pad auto-assigns normally). YIELD, when OSC
+     * currently holds Player 1, bumps OSC up to the next free slot so the incoming pad takes Player 1
+     * via the normal FCFS assign (returns false so that assign still runs). SHARE co-occupies OSC's slot
+     * with the pad (returns true — the pad is already seated via the merge, skip the normal assign).
+     * Only steers the AUTO case: an explicit pin/ignore on the pad or on OSC is always respected.
+     */
+    private boolean handleOnScreenModeForNewPad(int deviceId) {
+        int mode = onScreenControllerMode;
+        if (mode == ON_SCREEN_MODE_KEEP)
+            return false;
+        if (deviceToSlot.containsKey(deviceId))
+            return false;
+        if (!sdlPads.containsKey(deviceId)) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+            if (!ExternalController.isGameController(device) || isShadowedBySdl(device))
+                return false;
+        }
+        String descriptor = descriptorOf(deviceId);
+        if (descriptor == null)
+            return false;
+        // Respect an explicit pin/ignore on the incoming pad — these modes only steer un-pinned pads.
+        if (manualSlotOverrides.get(descriptor) != null)
+            return false;
+        // OSC must currently hold Player 1 (slot 0) for either mode to have anything to do.
+        Integer oscSlot = deviceToSlot.get(OSC_DEVICE_ID);
+        if (oscSlot == null || oscSlot != 0)
+            return false;
+        // Respect an explicit OSC pin — never move a user-pinned on-screen pad.
+        if (manualSlotOverrides.get(OSC_DESCRIPTOR) != null)
+            return false;
+
+        if (mode == ON_SCREEN_MODE_SHARE) {
+            // Co-occupy OSC's Player-1 slot: the per-slot merge lets the pad and OSC both drive it.
+            if (getController(deviceId) == null)
+                return false;
+            int slot = joinSharedSlot(deviceId, descriptor, oscSlot);
+            Log.d("WinHandler", "On-screen SHARE: pad " + deviceId + " joined OSC slot " + slot);
+            return slot >= 0;
+        }
+
+        // YIELD: move OSC to the lowest free HIGHER slot so the pad can take Player 1 via FCFS.
+        int free = -1;
+        for (int s = 1; s < MAX_CONTROLLERS; s++) {
+            if (!usedSlots.contains(s)) { free = s; break; }
+        }
+        if (free < 0)
+            return false; // no room to move OSC — leave things as they are (safe)
+        releaseSlot(OSC_DEVICE_ID);         // softRelease: frees slot 0, OSC ring stays alive
+        oscYieldSlot = free;                // session-only OSC preference honored by assignSlot(OSC)
+        int newOscSlot = assignSlot(OSC_DEVICE_ID);
+        Log.d("WinHandler", "On-screen YIELD: OSC moved to slot " + newOscSlot
+                + "; incoming pad " + deviceId + " will take Player 1");
+        return false; // let assignConnectedDeviceIfPossible seat the pad on the now-free slot 0
+    }
+
+    /**
+
+
+    /**
+     * Assigns a slot to a device. Slots are FCFS and sticky (a disconnect keeps the
+     * reservation via descriptorToSlot until the debounce fires). Physical controllers
+     * are keyed on their stable descriptor so a reconnect (new deviceId) and every
+     * sub-device of one pad share a single slot; OSC keeps its simple deviceId(-1)→slot
+     * path so the on-screen-controls transport is untouched.
+     */
     private int assignSlot(int deviceId) {
+        // Fast path: this exact deviceId already owns a slot.
         Integer existing = deviceToSlot.get(deviceId);
         if (existing != null)
             return existing;
 
+        // OSC / virtual gamepad: no real descriptor, so it keys manual overrides on OSC_DESCRIPTOR.
+        // Ignore = no slot; pin = claim the chosen slot (including slot 0 / Player 1) when free,
+        // else fall back to FCFS so the on-screen pad still works. Default (no override) is the
+        // historical simple FCFS behavior.
+        if (deviceId == OSC_DEVICE_ID) {
+            Integer oscOverride = manualSlotOverrides.get(OSC_DESCRIPTOR);
+            if (oscOverride != null) {
+                if (oscOverride == SLOT_IGNORE)
+                    return -1;
+                if (oscOverride >= 0 && oscOverride < MAX_CONTROLLERS) {
+                    if (!usedSlots.contains(oscOverride))
+                        return assignSpecificSlot(deviceId, null, oscOverride);
+                    // Slot is taken but the user pinned MULTIPLE devices to it — co-occupy (shared merge).
+                    if (isSlotManuallyShared(oscOverride))
+                        return joinSharedSlot(deviceId, null, oscOverride);
+                }
+            }
+            // Session-only YIELD preference: a pad promotion moved OSC up to this slot. Honor it before
+            // FCFS so OSC doesn't fall straight back onto the slot 0 we just handed the physical pad.
+            if (oscYieldSlot >= 0 && oscYieldSlot < MAX_CONTROLLERS && !usedSlots.contains(oscYieldSlot))
+                return assignSpecificSlot(deviceId, null, oscYieldSlot);
+            return assignFreeSlot(deviceId, null);
+        }
+
+        // Physical: resolve the descriptor so sibling sub-devices group under one slot.
+        String descriptor = descriptorOf(deviceId);
+
+        if (descriptor != null) {
+            // Manual override wins over auto-assignment. Ignore = never take a slot (guards the
+            // input-event path so an ignored pad can't re-grab a slot on its next event).
+            Integer override = manualSlotOverrides.get(descriptor);
+            if (override != null && override == SLOT_IGNORE)
+                return -1;
+
+            // Another deviceId from the same physical controller (a reconnect, or a sibling
+            // sub-device) already holds a slot — reuse it instead of consuming a new one.
+            Integer descriptorSlot = descriptorToSlot.get(descriptor);
+            if (descriptorSlot != null) {
+                deviceToSlot.put(deviceId, descriptorSlot);
+                deviceToDescriptor.put(deviceId, descriptor);
+                ensureWriterForSlot(descriptorSlot);
+                Log.d("WinHandler", "Mapped device " + deviceId + " to existing slot "
+                        + descriptorSlot + " (same physical controller: " + descriptor + ")");
+                return descriptorSlot;
+            }
+
+            // Manual same-slot SHARING: the user pinned this descriptor to a slot that ANOTHER
+            // descriptor (or OSC) is also pinned to. Co-occupy it instead of evicting/spilling — the
+            // per-slot merge lets both devices drive the one XInput player. Manual-only: nothing
+            // auto-assigns two descriptors to one slot, so this is reachable only via explicit pins.
+            if (override != null && override >= 0 && override < MAX_CONTROLLERS
+                    && usedSlots.contains(override) && isSlotManuallyShared(override)) {
+                return joinSharedSlot(deviceId, descriptor, override);
+            }
+
+            // Pinned to a specific slot: claim it when free (else fall through to FCFS).
+            if (override != null && override >= 0 && override < MAX_CONTROLLERS
+                    && !usedSlots.contains(override)) {
+                return assignSpecificSlot(deviceId, descriptor, override);
+            }
+        }
+
+        return assignFreeSlot(deviceId, descriptor);
+    }
+
+    /** Claims a SPECIFIC slot for deviceId (manual pin path), recording the descriptor keys
+     *  (physical only) and opening the slot's writer. Returns the slot, or -1 if it's out of range
+     *  or already taken — callers fall back to assignFreeSlot in that case. */
+    private int assignSpecificSlot(int deviceId, String descriptor, int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS || usedSlots.contains(slot))
+            return -1;
+        usedSlots.add(slot);
+        deviceToSlot.put(deviceId, slot);
+        if (descriptor != null) {
+            descriptorToSlot.put(descriptor, slot);
+            deviceToDescriptor.put(deviceId, descriptor);
+        }
+        ensureWriterForSlot(slot);
+        recomputeSharedSlots();
+        Log.d("WinHandler", "Pinned device " + deviceId + " to slot " + slot
+                + (descriptor != null ? " (descriptor: " + descriptor + ")" : " (OSC)"));
+        return slot;
+    }
+
+    /** True when the user has manually pinned >=2 DISTINCT descriptors (OSC counted) to {@code slot}.
+     *  This is the manual-only trigger for shared/combined control — auto-assignment never produces it. */
+    private boolean isSlotManuallyShared(int slot) {
+        int count = 0;
+        for (Integer v : manualSlotOverrides.values())
+            if (v != null && v == slot) count++;
+        return count >= 2;
+    }
+
+    /** Co-occupies an already-used slot for {@code deviceId} (manual same-slot sharing, or On-screen
+     *  SHARE mode) instead of evicting the current holder. Records the same descriptor keys as the
+     *  other assign helpers, marks the slot shared, and leaves the existing writer in place (both
+     *  contributors feed it through the per-slot merge). Returns the slot. */
+    private int joinSharedSlot(int deviceId, String descriptor, int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
+            return -1;
+        usedSlots.add(slot); // already present; idempotent
+        deviceToSlot.put(deviceId, slot);
+        if (descriptor != null) {
+            descriptorToSlot.put(descriptor, slot);
+            deviceToDescriptor.put(deviceId, descriptor);
+        }
+        ensureWriterForSlot(slot);
+        recomputeSharedSlots();
+        Log.d("WinHandler", "Device " + deviceId + " SHARING slot " + slot
+                + (descriptor != null ? " (descriptor: " + descriptor + ")" : " (OSC)"));
+        return slot;
+    }
+
+    /** Claims the lowest free slot for deviceId, recording the descriptor keys (physical
+     *  only) and opening the slot's writer. Returns -1 when all slots are taken. */
+    private int assignFreeSlot(int deviceId, String descriptor) {
         for (int slot = 0; slot < MAX_CONTROLLERS; slot++) {
             if (!usedSlots.contains(slot)) {
                 usedSlots.add(slot);
                 deviceToSlot.put(deviceId, slot);
-                if (fakeInputBasePath != null && writers[slot] == null) {
-                    writers[slot] = new FakeInputWriter(fakeInputBasePath, slot);
-                    writers[slot].open();
-                    Log.d("WinHandler", "Assigned device " + deviceId + " to slot " + slot);
+                if (descriptor != null) {
+                    descriptorToSlot.put(descriptor, slot);
+                    deviceToDescriptor.put(deviceId, descriptor);
                 }
+                ensureWriterForSlot(slot);
+                recomputeSharedSlots();
+                Log.d("WinHandler", "Assigned device " + deviceId + " to slot " + slot
+                        + (descriptor != null ? " (descriptor: " + descriptor + ")" : ""));
                 return slot;
             }
         }
@@ -1594,35 +1998,696 @@ public class WinHandler {
         return -1;
     }
 
+    /** Lazily creates and opens the fake-input writer backing a slot. Opening the writer
+     *  makes the slot live for readers (P0), which is what the guest sees as a controller. */
+    private void ensureWriterForSlot(int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS || fakeInputBasePath == null)
+            return;
+        // Whoever claims the slot keeps it listed: a soft-released on-screen slot waiting to be
+        // unplugged is reused (its writer reopens on the next publish) instead of flapping.
+        cancelSlotUnplug(slot);
+        if (writers[slot] == null) {
+            writers[slot] = new FakeInputWriter(fakeInputBasePath, slot);
+            writers[slot].open();
+        }
+    }
+
+    /** Unplugs a slot the on-screen pad left, unless something claims it within the debounce. */
+    private void scheduleSlotUnplug(final int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
+            return;
+        cancelSlotUnplug(slot);
+        final FakeInputWriter writer = writers[slot];
+        if (writer == null)
+            return;
+        Runnable unplug = new Runnable() {
+            @Override
+            public void run() {
+                if (pendingSlotUnplugs[slot] != this)
+                    return;
+                pendingSlotUnplugs[slot] = null;
+                // Claimed again (by the on-screen pad or anyone else), or already replaced: keep it.
+                if (usedSlots.contains(slot) || writers[slot] != writer)
+                    return;
+                writer.destroy();
+                writers[slot] = null;
+                Log.d("WinHandler", "Slot " + slot + " unplugged: no controller holds it (on-screen pad released)");
+            }
+        };
+        pendingSlotUnplugs[slot] = unplug;
+        inputHandler.postDelayed(unplug, OSC_RELEASE_DEBOUNCE_MS);
+    }
+
+    private void cancelSlotUnplug(int slot) {
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
+            return;
+        Runnable pending = pendingSlotUnplugs[slot];
+        if (pending != null) {
+            pendingSlotUnplugs[slot] = null;
+            inputHandler.removeCallbacks(pending);
+        }
+    }
+
+    private void cancelAllSlotUnplugs() {
+        for (int i = 0; i < MAX_CONTROLLERS; i++)
+            cancelSlotUnplug(i);
+    }
+
+    /** The slots a controller holds right now, for the launch log. Read from deviceToSlot (concurrent),
+     *  so it is safe off the main thread. */
+    public java.util.List<Integer> getUsedSlotsSnapshot() {
+        java.util.TreeSet<Integer> held = new java.util.TreeSet<>();
+        for (Integer s : deviceToSlot.values())
+            if (s != null && s >= 0 && s < MAX_CONTROLLERS) held.add(s);
+        return new java.util.ArrayList<>(held);
+    }
+
+    /** A controller as the controller log names it: its Android name and VID:PID, or what kind of pad it is. */
+    private String controllerLabel(int deviceId) {
+        if (deviceId == OSC_DEVICE_ID) return "on-screen controls";
+        if (deviceId >= 0) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+            if (device != null) {
+                return "\"" + device.getName() + "\" " + String.format(java.util.Locale.ROOT, "%04x:%04x",
+                        device.getVendorId(), device.getProductId());
+            }
+        }
+        return "device " + deviceId;
+    }
+
     private void releaseSlot(int deviceId) {
         Integer slot = deviceToSlot.remove(deviceId);
-        if (slot != null) {
+        if (slot == null)
+            return;
+
+        // Sibling-sub-device reuse: one physical controller enumerates several deviceIds
+        // (gamepad + touchpad + motion), all sharing one slot via its descriptor. Only tear
+        // the slot down once the LAST of those sub-devices is gone, otherwise unplugging the
+        // touchpad half would kill a still-connected pad.
+        String descriptor = deviceToDescriptor.remove(deviceId);
+        // Same-physical-controller sibling still on this slot? (gamepad + touchpad + motion each
+        // enumerate a deviceId but share one descriptor / one slot.)
+        boolean siblingHoldsSlot = false;
+        if (descriptor != null) {
+            for (Map.Entry<Integer, String> entry : deviceToDescriptor.entrySet()) {
+                if (descriptor.equals(entry.getValue()) && deviceToSlot.containsKey(entry.getKey())) {
+                    siblingHoldsSlot = true;
+                    break;
+                }
+            }
+            if (!siblingHoldsSlot)
+                descriptorToSlot.remove(descriptor);
+        }
+
+        // Shared-slot co-owner (a DIFFERENT descriptor, or OSC) still on this slot? If so we must NOT
+        // tear the slot down — only the LAST contributor to leave a shared slot destroys it (mirrors the
+        // sibling-sub-device rule above, extended to distinct co-owners of a shared slot).
+        boolean coOwnerHoldsSlot = false;
+        for (Integer s : deviceToSlot.values()) {
+            if (s != null && s.intValue() == slot) { coOwnerHoldsSlot = true; break; }
+        }
+
+        boolean slotStillInUse = siblingHoldsSlot || coOwnerHoldsSlot;
+
+        // Drop the departing contributor's snapshot from the shared merge (unless a same-descriptor
+        // sibling still feeds that same key) so its last-held inputs don't linger in the combined state.
+        if (!siblingHoldsSlot) {
+            String contribKey = (deviceId == OSC_DEVICE_ID) ? OSC_DESCRIPTOR : descriptor;
+            if (contribKey != null && slotContributions[slot] != null)
+                slotContributions[slot].remove(contribKey);
+        }
+
+        if (!slotStillInUse) {
             if (fallbackSlot == slot) fallbackSlot = -1;
             if (writers[slot] != null) {
-                writers[slot].destroy();
-                writers[slot] = null;
+                if (deviceId == OSC_DEVICE_ID) {
+                    // OSC / virtual pad: neutral at once without an unplug, so a quick hide/show
+                    // never flaps the guest's virtual controller; if nobody claims the slot within
+                    // OSC_RELEASE_DEBOUNCE_MS it is unplugged and its node removed (no phantom pad).
+                    writers[slot].reset();
+                    scheduleSlotUnplug(slot);
+                } else {
+                    // Physical disconnect: destroy() so every reader of the slot sees a REAL
+                    // removal (the core hot-plug fix). A fresh writer is created on reconnect,
+                    // and the guest's fresh open gets the new device.
+                    writers[slot].destroy();
+                    writers[slot] = null;
+                }
             }
             usedSlots.remove(slot);
-            controllers.remove(deviceId);
+            if (slotContributions[slot] != null) slotContributions[slot].clear();
             Log.d("WinHandler", "Device " + deviceId + " disconnected (or OSC disabled). Slot released: " + slot);
+        } else {
+            Log.d("WinHandler", "Device " + deviceId + " removed but slot " + slot
+                    + " still used by a sibling sub-device or shared-slot co-owner.");
+        }
+
+        // Occupancy changed either way — refresh the shared cache. When a co-owner remains, immediately
+        // re-write the merged state (now without the departed contributor) so its held inputs release
+        // even before the remaining contributor's next frame.
+        recomputeSharedSlots();
+        if (slotStillInUse && slotShared[slot] && writers[slot] != null && slotContributions[slot] != null) {
+            GamepadState merged = slotMerged[slot];
+            if (merged == null) { merged = new GamepadState(); slotMerged[slot] = merged; }
+            mergeContributions(slotContributions[slot], merged);
+            writers[slot].writeGamepadState(merged);
+        }
+
+        if (gyroTargetController != null && gyroTargetController.getDeviceId() == deviceId) {
+            gyroTargetController = null;
+            // Worst case for toggle mode: latched on and then the pad is unplugged, leaving no
+            // button anywhere to tap it back off. Drop the latch along with the device.
+            resetGyroRuntimeState();
+        }
+        controllers.remove(deviceId);
+    }
+
+    // ---- Physical controller pre-assignment + hot-plug (ported from WinNative) ----
+
+    /**
+     * Assigns every already-connected gamepad to a slot BEFORE Wine boots, so controllers
+     * present at launch are live from the guest's very first device enumeration instead of
+     * only appearing after the first input event. Called from XServerDisplayActivity's
+     * setupXEnvironment, after the fake-input path is set and before the environment
+     * components (Wine) start. No-op until setFakeInputPath has run.
+     */
+    public int preAssignConnectedControllers() {
+        if (fakeInputBasePath == null || fakeInputBasePath.isEmpty()) {
+            Log.w("WinHandler", "Skipping pre-assignment: fake input path is not set yet.");
+            return 0;
+        }
+        int assignedCount = 0;
+        // Steam Controllers read through SDL have no InputDevice for the scan to find; append them so
+        // their pins/ignores go through the same two passes (only non-empty mid-session, e.g. Reset).
+        int[] ids = getConnectedGamepadDeviceIds();
+        if (!sdlPads.isEmpty()) {
+            java.util.List<Integer> sdlIds = new java.util.ArrayList<>(sdlPads.keySet());
+            int base = ids.length;
+            ids = Arrays.copyOf(ids, base + sdlIds.size());
+            for (int i = 0; i < sdlIds.size(); i++)
+                ids[base + i] = sdlIds.get(i);
+        }
+        // Pass 1 — honor manual pins FIRST, so a user-pinned controller claims its exact player slot
+        // before FCFS can hand that slot to anyone else. Without the two-pass split, a non-pinned pad
+        // that sorts earlier could take a slot another pad is pinned to (then the pin would spill to a
+        // free slot instead of the one the user chose).
+        for (int deviceId : ids) {
+            if (usedSlots.size() >= MAX_CONTROLLERS)
+                break;
+            if (assignPinnedDeviceIfPossible(deviceId))
+                assignedCount++;
+        }
+        // Pass 2 — auto-assign the remaining controllers into whatever slots are left (ignored
+        // descriptors are skipped inside assignConnectedDeviceIfPossible / assignSlot).
+        for (int deviceId : ids) {
+            if (usedSlots.size() >= MAX_CONTROLLERS)
+                break;
+            if (assignConnectedDeviceIfPossible(deviceId, "startup-scan"))
+                assignedCount++;
+        }
+        Log.d("WinHandler", "Pre-assigned " + assignedCount + " controller(s) before Wine startup.");
+        return assignedCount;
+    }
+
+    /**
+     * Seats the on-screen pad before Wine boots, after preAssignConnectedControllers, so a game that
+     * looks for controllers only at startup finds it. Without this it took its slot on the first touch:
+     * isVirtualGamepad() is false until the overlay's first draw loads the profile, and nothing
+     * published after that. Main thread.
+     */
+    public void seatOnScreenPadAtBoot() {
+        onScreenBootSeated = true;
+        sendGamepadState();
+        Log.d("WinHandler", "On-screen pad at boot: slot " + deviceToSlot.get(OSC_DEVICE_ID));
+    }
+
+    /** The overlay loaded its profile's elements. After the boot seating, publish so a virtual-gamepad
+     *  profile takes its slot now; before it, wait, so physical pads pre-assigned at boot keep the slots
+     *  they had. Main thread. */
+    public void onScreenProfileLoaded() {
+        if (onScreenBootSeated) sendGamepadState();
+    }
+
+    /** Pass-1 helper for pre-assignment: assigns a device to its manually PINNED slot if it has one
+     *  and isn't slotted yet. Returns true only when a new pin assignment happened. Ignored devices
+     *  and un-pinned (auto) devices return false here — the latter are handled in pass 2. */
+    private boolean assignPinnedDeviceIfPossible(int deviceId) {
+        if (deviceToSlot.containsKey(deviceId))
+            return false;
+        if (!sdlPads.containsKey(deviceId)) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+            if (!ExternalController.isGameController(device) || isShadowedBySdl(device))
+                return false;
+        }
+        String descriptor = descriptorOf(deviceId);
+        if (descriptor == null)
+            return false;
+        Integer override = manualSlotOverrides.get(descriptor);
+        if (override == null || override == SLOT_IGNORE || override < 0 || override >= MAX_CONTROLLERS)
+            return false;
+        // Make sure an ExternalController instance exists for this deviceId (input path relies on it).
+        if (getController(deviceId) == null)
+            return false;
+        int slot = assignSlot(deviceId); // honors the pin (descriptor is in manualSlotOverrides)
+        if (slot >= 0) {
+            Log.d("WinHandler", "Pre-assigned PINNED device " + deviceId + " to slot " + slot + ".");
+            return true;
+        }
+        return false;
+    }
+
+    // ---- Manual per-device slot overrides (in-game "Players" sub-tab) ----
+
+    /** One row for the in-game Players sub-tab. Immutable snapshot — the UI re-reads via
+     *  getPlayerSlotAssignments() rather than holding a live handle. */
+    public static class PlayerSlotInfo {
+        public final String displayName;
+        public final String descriptor;       // OSC_DESCRIPTOR for the on-screen pad
+        public final int currentSlot;         // 0..MAX_CONTROLLERS-1, or -1 if unassigned
+        public final boolean isGameController; // false for OSC and for non-controllers still holding a slot
+        public final boolean isOnScreen;       // true only for the OSC row
+        public final int override;             // 0..MAX-1 pin, SLOT_IGNORE, or -1 (auto)
+
+        public PlayerSlotInfo(String displayName, String descriptor, int currentSlot,
+                              boolean isGameController, boolean isOnScreen, int override) {
+            this.displayName = displayName;
+            this.descriptor = descriptor;
+            this.currentSlot = currentSlot;
+            this.isGameController = isGameController;
+            this.isOnScreen = isOnScreen;
+            this.override = override;
         }
     }
 
-    public void setXInputDisabled(boolean disabled) {
-        this.xinputDisabled = disabled;
-        this.xinputDisabledInitialized = true;
-        Log.d("WinHandler", "XInput Disabled set to: " + xinputDisabled);
+    /** Replaces the manual override map wholesale. Called from XServerDisplayActivity.setupUI once the
+     *  container is resolved and BEFORE preAssignConnectedControllers, so launch-time assignment honors
+     *  the per-container pins/ignores. Values: 0..MAX-1 = pin, SLOT_IGNORE = ignore, absent = auto. */
+    public void setManualSlotOverrides(Map<String, Integer> overrides) {
+        manualSlotOverrides.clear();
+        if (overrides != null)
+            manualSlotOverrides.putAll(overrides);
+        Log.d("WinHandler", "Manual slot overrides set: " + manualSlotOverrides);
     }
 
-    public void setFakeInputPath(String fakeInputPath) {
-        if (fakeInputPath != null && !fakeInputPath.isEmpty()) {
-            this.fakeInputBasePath = fakeInputPath;
-            Log.d("WinHandler", "FakeInputWriter base path set: " + fakeInputPath);
-            startVibrationListener();
+    /** Copy of the current override map, for persistence. Includes overrides for devices that are
+     *  currently DISCONNECTED (loaded at launch, mutated per-key by setDeviceSlotAssignment) so
+     *  serializing this back to the container never drops a configured-but-unplugged device. */
+    public Map<String, Integer> getManualSlotOverrides() {
+        return new HashMap<>(manualSlotOverrides);
+    }
+
+    // ---- Shared controller-slot-overrides JSON schema (SINGLE source of truth) ----
+    // The persisted format is a flat JSON object: descriptor -> desired slot int, where the key is
+    // device.getDescriptor() for a physical pad (== ExternalController.getId(), the SAME key the
+    // launch pre-assign and the in-game Players tab look up) or OSC_DESCRIPTOR for the on-screen pad,
+    // and the value is 0..MAX_CONTROLLERS-1 (a player-slot pin), SLOT_IGNORE (never take a slot), or
+    // absent (auto/FCFS). Every read/write site MUST go through these two helpers so the in-game tab,
+    // launch pre-assign, and the out-of-game container/shortcut editors all agree on one format.
+
+    /** Parse a slot-overrides JSON object string into a descriptor->slot map. Empty/null/bad JSON
+     *  yields an empty map (all-auto). */
+    public static Map<String, Integer> parseSlotOverridesJson(String json) {
+        Map<String, Integer> map = new HashMap<>();
+        if (json == null || json.isEmpty()) return map;
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject(json);
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                map.put(key, obj.getInt(key));
+            }
+        } catch (org.json.JSONException e) {
+            Log.w("WinHandler", "Bad controllerSlotOverrides JSON: " + json, e);
         }
+        return map;
+    }
+
+    /** Serialize a descriptor->slot map back to the canonical JSON object string. */
+    public static String buildSlotOverridesJson(Map<String, Integer> overrides) {
+        org.json.JSONObject obj = new org.json.JSONObject();
+        if (overrides != null) {
+            try {
+                for (Map.Entry<String, Integer> e : overrides.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null)
+                        obj.put(e.getKey(), (int) e.getValue());
+                }
+            } catch (org.json.JSONException e) {
+                Log.w("WinHandler", "Failed to serialize controllerSlotOverrides", e);
+            }
+        }
+        return obj.toString();
+    }
+
+    /** Snapshot of every device the Players sub-tab should list: the OSC virtual pad (always), every
+     *  connected game controller, and any device currently holding a slot (so a mis-slotted device can
+     *  be freed). Sibling sub-devices are de-duplicated by descriptor. Main-thread only. */
+    public java.util.List<PlayerSlotInfo> getPlayerSlotAssignments() {
+        java.util.List<PlayerSlotInfo> out = new java.util.ArrayList<>();
+
+        Integer oscSlot = deviceToSlot.get(OSC_DEVICE_ID);
+        Integer oscOverride = manualSlotOverrides.get(OSC_DESCRIPTOR);
+        out.add(new PlayerSlotInfo("On-screen controls", OSC_DESCRIPTOR,
+                oscSlot != null ? oscSlot : -1, false, true,
+                oscOverride != null ? oscOverride : -1));
+
+        java.util.LinkedHashMap<String, PlayerSlotInfo> byDescriptor = new java.util.LinkedHashMap<>();
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device == null)
+                continue;
+            String descriptor = device.getDescriptor();
+            if (descriptor == null || byDescriptor.containsKey(descriptor))
+                continue;
+            boolean isController = ExternalController.isGameController(device);
+            boolean holdsSlot = descriptorToSlot.containsKey(descriptor);
+            // Only list real controllers, plus anything currently occupying a slot (edge case: a
+            // device that grabbed a slot before an override/filter change and should be freeable).
+            if (!isController && !holdsSlot)
+                continue;
+            // A Valve device Android exposes while SDL owns the Steam Controller is the same pad —
+            // it's listed once, as the SDL row below.
+            if (isShadowedBySdl(device) && !holdsSlot)
+                continue;
+            Integer slot = descriptorToSlot.get(descriptor);
+            Integer override = manualSlotOverrides.get(descriptor);
+            byDescriptor.put(descriptor, new PlayerSlotInfo(device.getName(), descriptor,
+                    slot != null ? slot : -1, isController, false,
+                    override != null ? override : -1));
+        }
+        for (ExternalController pad : sdlPads.values()) {
+            String descriptor = pad.getId();
+            if (descriptor == null || byDescriptor.containsKey(descriptor))
+                continue;
+            Integer slot = descriptorToSlot.get(descriptor);
+            Integer override = manualSlotOverrides.get(descriptor);
+            byDescriptor.put(descriptor, new PlayerSlotInfo(pad.getName(), descriptor,
+                    slot != null ? slot : -1, true, false,
+                    override != null ? override : -1));
+        }
+        out.addAll(byDescriptor.values());
+        return out;
+    }
+
+    /**
+     * Live per-device slot reassignment from the in-game Players sub-tab. desiredSlot is 0..MAX-1 to
+     * pin the device to that XInput player slot (Player 1 = slot 0), SLOT_IGNORE to drop it (free its
+     * slot, never re-grab), or -1 to clear the override back to auto (FCFS). The override is recorded
+     * first so every later assign path obeys it, then the change is applied immediately:
+     *   • Physical devices are torn down (releaseSlot → destroy() → an unplug → the guest
+     *     sees a real removal) and re-seated on the new slot — the P1 physical-reassignment semantic.
+     *   • OSC keeps softRelease semantics: only its slot INDEX changes; its slot stays alive across
+     *     the move so the on-screen overlay never flaps.
+     * Pinning onto a slot another device holds evicts that other device (it re-auto-assigns to the
+     * next free slot). Returns the resulting slot, or -1 for ignore / unassigned. Main-thread only.
+     */
+    public int setDeviceSlotAssignment(String descriptor, int desiredSlot) {
+        if (descriptor == null)
+            return -1;
+
+        // Normalize + record the override up front (guards the input-event assign path too).
+        int normalized;
+        if (desiredSlot == SLOT_IGNORE) {
+            manualSlotOverrides.put(descriptor, SLOT_IGNORE);
+            normalized = SLOT_IGNORE;
+        } else if (desiredSlot >= 0 && desiredSlot < MAX_CONTROLLERS) {
+            manualSlotOverrides.put(descriptor, desiredSlot);
+            normalized = desiredSlot;
+        } else {
+            manualSlotOverrides.remove(descriptor);
+            normalized = -1; // auto
+        }
+
+        // ---- OSC virtual pad ----
+        if (OSC_DESCRIPTOR.equals(descriptor)) {
+            // An explicit OSC assignment overrides any session-only YIELD promotion preference.
+            oscYieldSlot = -1;
+            Integer cur = deviceToSlot.get(OSC_DEVICE_ID);
+            if (normalized >= 0 && cur != null && cur == normalized)
+                return normalized; // already there — no flap
+            // Pinning OSC onto a slot a physical pad holds evicts that pad (it re-auto-assigns to the
+            // next free slot), so OSC can take ANY slot including Player 1 (slot 0).
+            if (normalized >= 0)
+                evictSlotOccupants(normalized, OSC_DESCRIPTOR);
+            // softRelease (inside releaseSlot for OSC) keeps the slot alive across the move; only the
+            // slot INDEX changes. The re-seat below (or the next sendGamepadState frame) re-opens it.
+            releaseSlot(OSC_DEVICE_ID);
+            if (normalized >= 0)
+                return assignSlot(OSC_DEVICE_ID);
+            return -1;
+        }
+
+        // ---- Physical controller ----
+        Integer curSlot = descriptorToSlot.get(descriptor);
+        if (normalized >= 0 && curSlot != null && curSlot == normalized)
+            return normalized; // already pinned there — avoid a needless destroy/recreate flap
+
+        // Evict whoever currently holds the target slot (a different device), so the pin wins.
+        if (normalized >= 0)
+            evictSlotOccupants(normalized, descriptor);
+
+        // Release this descriptor's current slot across all of its live/stale deviceIds so the last
+        // release destroys the writer (guest sees the removal) before we re-seat it.
+        java.util.List<Integer> liveIds = new java.util.ArrayList<>();
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d != null && descriptor.equals(d.getDescriptor()))
+                liveIds.add(id);
+        }
+        for (Map.Entry<Integer, ExternalController> e : sdlPads.entrySet()) {
+            if (descriptor.equals(e.getValue().getId()))
+                liveIds.add(e.getKey());
+        }
+        java.util.List<Integer> toRelease = new java.util.ArrayList<>(liveIds);
+        for (Map.Entry<Integer, String> e : deviceToDescriptor.entrySet()) {
+            if (descriptor.equals(e.getValue()) && !toRelease.contains(e.getKey()))
+                toRelease.add(e.getKey());
+        }
+        for (int id : toRelease)
+            releaseSlot(id);
+
+        if (normalized == SLOT_IGNORE)
+            return -1;
+
+        // Re-seat: the first live sub-device claims the slot (honoring the pin, or FCFS when auto);
+        // siblings reuse it via the descriptor. If the device is currently disconnected the override
+        // still persists and is applied on its next reconnect / next launch.
+        for (int id : liveIds) {
+            if (getController(id) == null)
+                continue;
+            int slot = assignSlot(id);
+            if (slot >= 0)
+                return slot;
+        }
+        return -1;
+    }
+
+    /** Frees targetSlot by releasing whatever device currently holds it, UNLESS that device is the one
+     *  identified by exceptDescriptor (a sibling of the device we're about to pin there). A physical
+     *  occupant is destroyed; the OSC occupant softReleases. The evicted device re-auto-assigns to the
+     *  next free slot on its next input frame (or stays unassigned if none free). */
+    private void evictSlotOccupants(int targetSlot, String exceptDescriptor) {
+        java.util.List<Integer> occupants = new java.util.ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : deviceToSlot.entrySet()) {
+            if (e.getValue() != null && e.getValue() == targetSlot)
+                occupants.add(e.getKey());
+        }
+        for (int occ : occupants) {
+            if (occ == OSC_DEVICE_ID) {
+                // Only evict OSC when the incoming device isn't OSC itself.
+                if (OSC_DESCRIPTOR.equals(exceptDescriptor)) continue;
+                // Shared: OSC is ALSO manually pinned to this slot — it's an intended co-owner, keep it.
+                Integer oscOv = manualSlotOverrides.get(OSC_DESCRIPTOR);
+                if (oscOv != null && oscOv == targetSlot) continue;
+                releaseSlot(OSC_DEVICE_ID);
+                continue;
+            }
+            String occDescriptor = deviceToDescriptor.get(occ);
+            if (occDescriptor != null && occDescriptor.equals(exceptDescriptor)) continue;
+            // Shared: this occupant is ALSO manually pinned to the same slot — intended co-owner, keep it.
+            if (occDescriptor != null) {
+                Integer occOv = manualSlotOverrides.get(occDescriptor);
+                if (occOv != null && occOv == targetSlot) continue;
+            }
+            releaseSlot(occ);
+        }
+    }
+
+    /**
+     * Manual recovery: rebuilds the fake-input transport IN PLACE without relaunching the game or
+     * restarting the container. Belt-and-suspenders for any input-loss (e.g. on-screen input death);
+     * the P0 ring should prevent it, but this hands the user an explicit "re-handshake" button.
+     * Idempotent — safe to call at any time. Steps:
+     *   1. Destroy every slot writer so each ring's generation bumps → the native reader re-reads a
+     *      fresh keyframe (cancel pending debounced releases first so nothing fires mid-rebuild).
+     *   2. Re-register the hot-plug listener (in case it was torn down).
+     *   3. Re-run slot assignment via the SAME override-honoring two-pass path pre-assignment uses,
+     *      so physical pads re-seat on their pinned/auto slots.
+     *   4. Re-open the OSC ring so on-screen touch resumes writing (no-op if OSC is set to Ignore).
+     * The manual-override map is deliberately preserved across the reset.
+     */
+    public void resetInputPipeline() {
+        if (fakeInputBasePath == null || fakeInputBasePath.isEmpty()) {
+            Log.w("WinHandler", "resetInputPipeline: fake input path not set; nothing to rebuild.");
+            return;
+        }
+        Log.d("WinHandler", "resetInputPipeline: rebuilding input transport in place.");
+
+        // 1) Tear down all writers + slot bookkeeping (overrides preserved so we re-seat the same pins).
+        cancelAllPendingDeviceReleases();
+        cancelAllSlotUnplugs();
+        for (int i = 0; i < MAX_CONTROLLERS; i++) {
+            if (writers[i] != null) {
+                writers[i].destroy();
+                writers[i] = null;
+            }
+        }
+        deviceToSlot.clear();
+        descriptorToSlot.clear();
+        deviceToDescriptor.clear();
+        usedSlots.clear();
+        controllers.clear();
+        fallbackSlot = -1;
+        oscYieldSlot = -1;
+        clearSharedSlotState();
+
+        // 2) Make sure the hot-plug listener is still live.
+        if (inputManager != null && inputDeviceListener != null) {
+            try {
+                inputManager.unregisterInputDeviceListener(inputDeviceListener);
+            } catch (Exception ignored) {
+            }
+            inputManager.registerInputDeviceListener(inputDeviceListener, null);
+        }
+
+        // 3) Re-assign physical controllers (honors pins/ignores, same path as launch).
+        preAssignConnectedControllers();
+
+        // 4) Re-open the OSC ring so on-screen touch resumes. assignSlot(OSC) honors an OSC pin/ignore;
+        //    when on-screen controls aren't active the next sendGamepadState frame releases it again
+        //    (softRelease), so this is safe either way.
+        int oscSlot = assignSlot(OSC_DEVICE_ID);
+        Log.d("WinHandler", "resetInputPipeline: complete. OSC slot=" + oscSlot
+                + ", used slots=" + usedSlots);
+    }
+
+    /** Connected deviceIds sorted by a stable physical identity, so slot order is
+     *  deterministic across launches (player 1 stays player 1) rather than following
+     *  Android's arbitrary deviceId ordering. */
+    private int[] getConnectedGamepadDeviceIds() {
+        int[] deviceIds = android.view.InputDevice.getDeviceIds();
+        Integer[] sortedIds = new Integer[deviceIds.length];
+        for (int i = 0; i < deviceIds.length; i++)
+            sortedIds[i] = deviceIds[i];
+
+        Arrays.sort(sortedIds, Comparator.comparing((Integer id) -> {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device == null) return "";
+            String physicalId = ExternalController.getPhysicalDeviceIdentifier(device);
+            if (physicalId != null && !physicalId.isEmpty()) return physicalId;
+            String descriptor = device.getDescriptor();
+            return descriptor != null ? descriptor : "";
+        }).thenComparingInt(Integer::intValue));
+
+        int[] result = new int[sortedIds.length];
+        for (int i = 0; i < sortedIds.length; i++)
+            result[i] = sortedIds[i];
+        return result;
+    }
+
+    /** Assigns one deviceId to a slot if it's a game controller that isn't already slotted.
+     *  Shared by the startup scan and the add/change hot-plug hooks. Returns true only when
+     *  a NEW physical assignment happened. */
+    private boolean assignConnectedDeviceIfPossible(int deviceId, String source) {
+        if (deviceToSlot.containsKey(deviceId))
+            return false;
+
+        if (usedSlots.size() >= MAX_CONTROLLERS) {
+            // Still allow a reconnecting / sibling sub-device that will REUSE an existing
+            // physical controller's slot rather than consume a new one; without this a
+            // transient remove/add while all four slots are full would be dropped.
+            String descriptor = descriptorOf(deviceId);
+            if (descriptor == null || !descriptorToSlot.containsKey(descriptor)) {
+                Log.d("WinHandler", "Ignoring device " + deviceId + " from " + source + ": slot limit reached.");
+                return false;
+            }
+        }
+
+        if (!sdlPads.containsKey(deviceId)) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+            if (!ExternalController.isGameController(device))
+                return false;
+            if (isShadowedBySdl(device)) {
+                Log.d("WinHandler", "Skipping device " + deviceId + " from " + source
+                        + ": Valve pad already read through SDL.");
+                return false;
+            }
+        }
+
+        // Manual "Ignore" override: user marked this physical controller as not-a-player in the
+        // in-game Players sub-tab — never auto-assign it a slot.
+        String descriptor = descriptorOf(deviceId);
+        if (descriptor != null) {
+            Integer override = manualSlotOverrides.get(descriptor);
+            if (override != null && override == SLOT_IGNORE) {
+                Log.d("WinHandler", "Skipping device " + deviceId + " from " + source
+                        + ": ignored by manual slot override.");
+                return false;
+            }
+        }
+
+        ExternalController controller = getController(deviceId);
+        if (controller == null)
+            return false;
+
+        int slot = assignSlot(deviceId);
+        if (slot >= 0) {
+            Log.d("WinHandler", "Auto-assigned device " + deviceId + " to slot " + slot + " via " + source + ".");
+            return true;
+        }
+        return false;
+    }
+
+    /** Debounces a physical removal (see PHYSICAL_DISCONNECT_DEBOUNCE_MS). OSC is released
+     *  immediately (no flap to guard against). The release runnable is also where the
+     *  InputControlsView notification fires, so a flap that re-adds within the window leaves
+     *  the on-screen controls state untouched too. */
+    private void scheduleDeviceRelease(final int deviceId) {
+        if (deviceId == OSC_DEVICE_ID) {
+            releaseSlot(deviceId);
+            return;
+        }
+        cancelPendingDeviceRelease(deviceId);
+        Runnable release = () -> {
+            pendingDeviceReleases.remove(deviceId);
+            // Capture the descriptor BEFORE releaseSlot clears the mapping (the device itself is already
+            // gone from the system, so InputDevice.getDevice() would return null here).
+            String releasedDescriptor = deviceToDescriptor.get(deviceId);
+            releaseSlot(deviceId);
+            // Only toast a real tracked controller's departure (a device we'd actually slotted).
+            if (releasedDescriptor != null)
+                Log.d("WinHandler", "Controller disconnected: " + releasedDescriptor);
+        };
+        pendingDeviceReleases.put(deviceId, release);
+        inputHandler.postDelayed(release, PHYSICAL_DISCONNECT_DEBOUNCE_MS);
+        Log.d("WinHandler", "Device " + deviceId + " removed; scheduling slot release in "
+                + PHYSICAL_DISCONNECT_DEBOUNCE_MS + "ms (debounce). Reconnect within the window keeps the slot.");
+    }
+
+    private void cancelPendingDeviceRelease(int deviceId) {
+        Runnable pending = pendingDeviceReleases.remove(deviceId);
+        if (pending != null)
+            inputHandler.removeCallbacks(pending);
+    }
+
+    private void cancelAllPendingDeviceReleases() {
+        for (Runnable pending : pendingDeviceReleases.values())
+            inputHandler.removeCallbacks(pending);
+        pendingDeviceReleases.clear();
     }
 
     public void closeFakeInputWriter() {
+        cancelAllPendingDeviceReleases();
+        cancelAllSlotUnplugs();
         if (inputManager != null && inputDeviceListener != null) {
             inputManager.unregisterInputDeviceListener(inputDeviceListener);
         }
@@ -1633,9 +2698,15 @@ public class WinHandler {
             }
         }
         deviceToSlot.clear();
+        descriptorToSlot.clear();
+        deviceToDescriptor.clear();
         usedSlots.clear();
         controllers.clear();
+        sdlPads.clear();
+        manualSlotOverrides.clear();
         fallbackSlot = -1;
+        oscYieldSlot = -1;
+        clearSharedSlotState();
 
         vibrationRunning = false;
         if (vibrationServer != null) {
@@ -1647,9 +2718,58 @@ public class WinHandler {
         }
     }
 
+    private String descriptorOf(int deviceId) {
+        ExternalController sdlPad = sdlPads.get(deviceId);
+        if (sdlPad != null)
+            return sdlPad.getId();
+        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+        return device != null ? device.getDescriptor() : null;
+    }
+
+    /** While SDL owns a Steam Controller, any Valve device Android also exposes (its lizard-mode
+     *  keyboard/mouse, or a HID gamepad collection) is the same physical pad and must not take a
+     *  second player slot. */
+    private boolean isShadowedBySdl(android.view.InputDevice device) {
+        return device != null && !sdlPads.isEmpty()
+                && device.getVendorId() == VALVE_VENDOR_ID;
+    }
+
+    /** Frees slots a Valve Android device took before SDL claimed the controller. */
+    private void releaseShadowedValveSlots() {
+        for (Integer id : new java.util.ArrayList<>(deviceToSlot.keySet())) {
+            if (id == null || id < 0 || sdlPads.containsKey(id))
+                continue;
+            if (isShadowedBySdl(android.view.InputDevice.getDevice(id))) {
+                Log.d("WinHandler", "Releasing Android Valve device " + id + ": SDL owns the Steam Controller.");
+                releaseSlot(id);
+            }
+        }
+    }
+
     private ExternalController getController(int deviceId) {
+        ExternalController sdlPad = sdlPads.get(deviceId);
+        if (sdlPad != null)
+            return sdlPad;
+        if (!sdlPads.isEmpty() && isShadowedBySdl(android.view.InputDevice.getDevice(deviceId)))
+            return null;
         if (controllers.containsKey(deviceId)) {
             return controllers.get(deviceId);
+        }
+        // Sibling sub-device reuse: if another live deviceId of the same physical controller
+        // (same descriptor) already has an ExternalController, reuse that instance so both
+        // sub-devices feed one shared gamepad state instead of two competing halves.
+        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+        if (device != null) {
+            String descriptor = device.getDescriptor();
+            if (descriptor != null) {
+                for (Map.Entry<Integer, ExternalController> entry : controllers.entrySet()) {
+                    android.view.InputDevice existing = android.view.InputDevice.getDevice(entry.getKey());
+                    if (existing != null && descriptor.equals(existing.getDescriptor())) {
+                        controllers.put(deviceId, entry.getValue());
+                        return entry.getValue();
+                    }
+                }
+            }
         }
         ExternalController controller = ExternalController.getController(deviceId);
         if (controller != null) {
@@ -1688,6 +2808,46 @@ public class WinHandler {
                 sendGamepadState(controller);
         }
         return handled;
+    }
+
+    public void releaseAllControllerInputs() {
+        for (ExternalController controller : controllers.values()) {
+            controller.state.reset();
+            controller.remappedState.reset();
+            sendGamepadState(controller);
+        }
+        for (ExternalController controller : sdlPads.values()) {
+            controller.state.reset();
+            controller.remappedState.reset();
+            sendGamepadState(controller);
+        }
+        InputControlsView inputControlsView = activity.getInputControlsView();
+        ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
+        if (profile == null) return;
+        for (ExternalController controller : profile.getControllers()) {
+            controller.state.reset();
+            controller.remappedState.reset();
+            // A profile entry for a pad that isn't connected resolves to deviceId -1, the on-screen
+            // pad's id: sending it would claim a slot and list a pad with nothing behind it. Only an
+            // entry whose pad holds a slot has anything to neutralise.
+            int deviceId = controller.getDeviceId();
+            if (deviceId != OSC_DEVICE_ID && deviceToSlot.containsKey(deviceId))
+                sendGamepadState(controller);
+        }
+    }
+
+    public void setXInputDisabled(boolean disabled) {
+        this.xinputDisabled = disabled;
+        this.xinputDisabledInitialized = true;
+        Log.d("WinHandler", "XInput Disabled set to: " + xinputDisabled);
+    }
+
+    public void setFakeInputPath(String fakeInputPath) {
+        if (fakeInputPath != null && !fakeInputPath.isEmpty()) {
+            this.fakeInputBasePath = fakeInputPath;
+            Log.d("WinHandler", "FakeInputWriter base path set: " + fakeInputPath);
+            startVibrationListener();
+        }
     }
 
     public byte getInputType() {

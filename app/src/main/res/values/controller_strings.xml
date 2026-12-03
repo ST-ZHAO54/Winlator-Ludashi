@@ -63,4 +63,27 @@
         <item>Both (PC-accurate)</item>
         <item>Single</item>
     </string-array>
+    <string name="players">Players</string>
+    <string name="players_none">No controllers detected.</string>
+    <string name="players_now_player">now Player %1$d</string>
+    <string name="players_now_none">no slot</string>
+    <string name="players_on_screen">On-screen controls</string>
+    <string name="players_identify">Identify</string>
+    <string name="players_on_screen_mode">When a controller connects while the on-screen controls are Player 1</string>
+    <string name="players_auto_hide">Hide on-screen controls while a controller is Player 1</string>
+    <string name="players_reset_input">Reset controller input</string>
+    <string name="players_hint">Assignments are saved for this game (or container) and applied before Wine starts. Auto keeps each controller on the same player across reconnects.</string>
+    <string-array name="players_slot_entries">
+        <item>Auto</item>
+        <item>Player 1</item>
+        <item>Player 2</item>
+        <item>Player 3</item>
+        <item>Player 4</item>
+        <item>Ignore</item>
+    </string-array>
+    <string-array name="players_on_screen_mode_entries">
+        <item>Keep: controller takes the next free player</item>
+        <item>Yield: controller becomes Player 1</item>
+        <item>Share: both drive Player 1</item>
+    </string-array>
 </resources>

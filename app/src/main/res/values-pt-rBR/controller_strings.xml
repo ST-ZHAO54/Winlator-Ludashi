@@ -61,4 +61,27 @@
         <item>Ambos (como no PC)</item>
         <item>Único</item>
     </string-array>
+    <string name="players">Jogadores</string>
+    <string name="players_none">Nenhum controle detectado.</string>
+    <string name="players_now_player">agora Jogador %1$d</string>
+    <string name="players_now_none">sem slot</string>
+    <string name="players_on_screen">Controles na tela</string>
+    <string name="players_identify">Identificar</string>
+    <string name="players_on_screen_mode">Quando um controle conecta enquanto os controles na tela são o Jogador 1</string>
+    <string name="players_auto_hide">Ocultar controles na tela enquanto um controle for o Jogador 1</string>
+    <string name="players_reset_input">Redefinir entrada dos controles</string>
+    <string name="players_hint">As atribuições são salvas para este jogo (ou contêiner) e aplicadas antes do Wine iniciar. Auto mantém cada controle no mesmo jogador ao reconectar.</string>
+    <string-array name="players_slot_entries">
+        <item>Auto</item>
+        <item>Jogador 1</item>
+        <item>Jogador 2</item>
+        <item>Jogador 3</item>
+        <item>Jogador 4</item>
+        <item>Ignorar</item>
+    </string-array>
+    <string-array name="players_on_screen_mode_entries">
+        <item>Manter: o controle vira o próximo jogador livre</item>
+        <item>Ceder: o controle vira o Jogador 1</item>
+        <item>Compartilhar: ambos controlam o Jogador 1</item>
+    </string-array>
 </resources>

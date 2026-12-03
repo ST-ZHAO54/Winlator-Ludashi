@@ -490,6 +490,18 @@ public class ExternalController {
         return controller;
     }
 
+    /**
+     * Stable physical identity for a device, used to order controllers deterministically at
+     * startup. Prefers the descriptor; falls back to name:vendor:product when a device reports
+     * no descriptor, so two such pads still sort consistently.
+     */
+    public static String getPhysicalDeviceIdentifier(InputDevice device) {
+        if (device == null) return "";
+        String descriptor = device.getDescriptor();
+        if (descriptor != null && !descriptor.isEmpty()) return descriptor;
+        return String.format(java.util.Locale.US, "%s:%d:%d", device.getName(), device.getVendorId(), device.getProductId());
+    }
+
     public static boolean isGameController(InputDevice device) {
         return isControllerCandidate(device) && !isBlocked(device.getDescriptor());
     }
