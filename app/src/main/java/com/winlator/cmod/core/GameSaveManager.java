@@ -124,61 +124,167 @@ public final class GameSaveManager {
         return named;
     }
 
+    /** The first custom save folder as a Windows path ("C:\\..."), or "" when none is set. */
     public static String getSaveFolder(Shortcut shortcut) {
-        String path = shortcut.getExtra(EXTRA_SAVE_FOLDER);
-        return path.isEmpty() ? "" : "C:\\" + path.replace('/', '\\');
+        List<String> folders = getSaveFolders(shortcut);
+        return folders.isEmpty() ? "" : folders.get(0);
+    }
+
+    /**
+     * The custom save folders as Windows paths ("D:\\Games\\Foo\\Save"), in the order set. Any Wine
+     * drive works (C:, the game's D:, an SD card's E:, ...), so saves kept next to the game or on
+     * another drive can be backed up too. Empty when save locations are detected automatically.
+     */
+    public static List<String> getSaveFolders(Shortcut shortcut) {
+        List<String> out = new ArrayList<>();
+        for (String stored : storedFolders(shortcut)) out.add(toWindowsPath(stored));
+        return out;
     }
 
     public static String getBackupLocation(Shortcut shortcut) {
         return shortcut.getExtra(EXTRA_BACKUP_LOCATION);
     }
 
+    /** One save folder (or none, for automatic detection). */
     public static void setLocations(Shortcut shortcut, String saveFolder, String backupLocation) throws IOException {
-        String source = saveFolder.trim().isEmpty() ? "" : normalizeSaveFolder(saveFolder);
-        if (!source.isEmpty()) {
-            File directory = resolveSaveFolder(shortcut, source);
-            if (directory.exists() && !directory.isDirectory()) throw new IOException("The save path is not a folder");
+        List<String> folders = new ArrayList<>();
+        if (saveFolder != null && !saveFolder.trim().isEmpty()) folders.add(saveFolder);
+        setLocations(shortcut, folders, backupLocation);
+    }
+
+    /** Several save folders, each a Windows path on any Wine drive; an empty list means automatic detection. */
+    public static void setLocations(Shortcut shortcut, List<String> saveFolders, String backupLocation) throws IOException {
+        List<String> stored = new ArrayList<>();
+        for (String folder : saveFolders) {
+            if (folder == null || folder.trim().isEmpty()) continue;
+            String normalized = normalizeSaveFolder(folder);
+            File directory = resolveSaveFolder(shortcut, normalized);
+            if (directory.exists() && !directory.isDirectory()) throw new IOException("The save path is not a folder: " + folder.trim());
+            boolean duplicate = false;
+            for (String other : stored) duplicate |= other.equalsIgnoreCase(normalized);
+            if (!duplicate) stored.add(normalized);
         }
-        File destination = backupLocation.trim().isEmpty() ? null : new File(backupLocation).getCanonicalFile();
+        File destination = backupLocation == null || backupLocation.trim().isEmpty() ? null : new File(backupLocation).getCanonicalFile();
         if (destination != null && (!destination.isDirectory() || !destination.canWrite())) {
             throw new IOException("The backup folder is not writable");
         }
-        shortcut.putExtra(EXTRA_SAVE_FOLDER, source.isEmpty() ? null : source);
+        shortcut.putExtra(EXTRA_SAVE_FOLDER, stored.isEmpty() ? null : String.join(FOLDER_SEPARATOR, stored));
         shortcut.putExtra(EXTRA_BACKUP_LOCATION, destination == null ? null : destination.getPath());
         shortcut.saveData();
     }
 
+    /**
+     * "D:\\Games\\Foo" / "d:/games/foo" / "Games/Foo" (C: assumed) -> "D:/Games/Foo". The folder must be
+     * below a drive's root, and "." / ".." components are refused.
+     */
     static String normalizeSaveFolder(String input) throws IOException {
         String path = input.trim().replace('\\', '/');
-        if (path.regionMatches(true, 0, "C:/", 0, 3)) path = path.substring(3);
+        char drive = 'C';
+        if (path.length() >= 2 && path.charAt(1) == ':' && Character.isLetter(path.charAt(0))) {
+            drive = Character.toUpperCase(path.charAt(0));
+            path = path.substring(2);
+            while (path.startsWith("/")) path = path.substring(1);
+        }
         while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        if (path.isEmpty()) throw new IOException("Choose a folder inside the drive, not the drive itself");
         for (String part : path.split("/", -1)) {
             if (part.isEmpty() || part.equals(".") || part.equals("..") || part.indexOf(':') >= 0
-                    || part.indexOf(0) >= 0) throw new IOException("Enter a folder inside the C: drive");
+                    || part.indexOf('|') >= 0 || part.indexOf(0) >= 0) throw new IOException("Enter a folder such as C:\\Users\\Public\\Documents\\Game");
         }
-        return path;
+        return drive + ":/" + path;
+    }
+
+    private static final String FOLDER_SEPARATOR = "|";
+
+    /** The stored folders, normalized ("X:/path"); a legacy value is a C:-relative path. */
+    private static List<String> storedFolders(Shortcut shortcut) {
+        String raw = shortcut.getExtra(EXTRA_SAVE_FOLDER);
+        List<String> out = new ArrayList<>();
+        if (raw.isEmpty()) return out;
+        for (String part : raw.split("\\|")) {
+            if (part.isEmpty()) continue;
+            boolean hasDrive = part.length() >= 2 && part.charAt(1) == ':';
+            out.add(hasDrive ? part : "C:/" + part);
+        }
+        return out;
+    }
+
+    private static String toWindowsPath(String stored) {
+        return stored.substring(0, 2) + "\\" + stored.substring(3).replace('/', '\\');
+    }
+
+    /** The Unix directory behind a Wine drive letter: drive_c for C:, else the prefix's dosdevices link. */
+    private static File driveRoot(Shortcut shortcut, char letter) throws IOException {
+        File wine = new File(shortcut.container.getRootDir(), ".wine");
+        File root = letter == 'C' ? new File(wine, "drive_c")
+                : new File(wine, "dosdevices/" + Character.toLowerCase(letter) + ":");
+        if (letter != 'C' && !root.exists()) throw new IOException("Drive " + letter + ": is not set up in this container");
+        return root.getCanonicalFile();
+    }
+
+    /** The Wine drive letters this container has (C: first), for the save-folder browser. */
+    public static List<Character> availableDrives(Shortcut shortcut) {
+        List<Character> out = new ArrayList<>();
+        File wine = new File(shortcut.container.getRootDir(), ".wine");
+        if (new File(wine, "drive_c").isDirectory()) out.add('C');
+        for (char letter = 'D'; letter <= 'Z'; letter++) {
+            if (new File(wine, "dosdevices/" + Character.toLowerCase(letter) + ":").isDirectory()) out.add(letter);
+        }
+        return out;
+    }
+
+    /** The Unix directory behind a Wine drive, or null when the container does not have it. */
+    public static File driveDirectory(Shortcut shortcut, char letter) {
+        try {
+            File root = driveRoot(shortcut, Character.toUpperCase(letter));
+            return root.isDirectory() ? root : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private static File resolveSaveFolder(Shortcut shortcut, String source) throws IOException {
-        File drive = new File(shortcut.container.getRootDir(), ".wine/drive_c").getCanonicalFile();
+        String normalized = normalizeSaveFolder(source);
+        File drive = driveRoot(shortcut, normalized.charAt(0));
         File current = drive;
-        for (String component : normalizeSaveFolder(source).split("/")) {
+        for (String component : normalized.substring(3).split("/")) {
             File next = new File(current, component);
             if (!next.exists()) {
                 File[] matches = current.listFiles((dir, name) -> name.equalsIgnoreCase(component));
                 if (matches != null && matches.length == 1) next = matches[0];
             }
             current = next.getCanonicalFile();
-            if (!current.getPath().startsWith(drive.getPath() + File.separator)) {
-                throw new IOException("The save folder points outside the C: drive");
+            if (!current.getPath().startsWith(drive.getPath().endsWith(File.separator) ? drive.getPath() : drive.getPath() + File.separator)) {
+                throw new IOException("The save folder points outside drive " + normalized.charAt(0) + ":");
             }
         }
         return current;
     }
 
-    private static File customSaveFolder(Shortcut shortcut) throws IOException {
-        String source = shortcut.getExtra(EXTRA_SAVE_FOLDER);
-        return source.isEmpty() ? null : resolveSaveFolder(shortcut, source);
+    /** The custom save folders resolved to Unix directories, in order; empty when none is set. */
+    private static List<File> customSaveFolders(Shortcut shortcut) throws IOException {
+        List<File> out = new ArrayList<>();
+        for (String stored : storedFolders(shortcut)) out.add(resolveSaveFolder(shortcut, stored));
+        return out;
+    }
+
+    /** Archive prefix of custom folder {@code index}: the first keeps the original single-folder prefix. */
+    private static String customPrefix(int index) {
+        return index == 0 ? CUSTOM_ENTRY_PREFIX : ".ludashi-save-folder-" + index + "/";
+    }
+
+    /** The custom folder index an archive entry belongs to, or -1 for a profile entry. */
+    private static int customIndex(String name) {
+        if (name.startsWith(CUSTOM_ENTRY_PREFIX)) return 0;
+        String head = ".ludashi-save-folder-";
+        if (!name.startsWith(head)) return -1;
+        int slash = name.indexOf('/', head.length());
+        if (slash < 0) return -1;
+        try {
+            return Integer.parseInt(name.substring(head.length(), slash));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     public static boolean isEnabled(Shortcut shortcut) {
@@ -224,16 +330,16 @@ public final class GameSaveManager {
     }
 
     public static List<String> getSaveRoots(Shortcut shortcut) {
-        String selected = getSaveFolder(shortcut);
-        if (!selected.isEmpty()) return Collections.singletonList(selected);
+        List<String> selected = getSaveFolders(shortcut);
+        if (!selected.isEmpty()) return selected;
         List<String> remembered = loadMap(shortcut);
         if (!remembered.isEmpty()) return remembered;
         return rediscoverSaveRoots(shortcut);
     }
 
     public static List<String> rediscoverSaveRoots(Shortcut shortcut) {
-        String selected = getSaveFolder(shortcut);
-        if (!selected.isEmpty()) return Collections.singletonList(selected);
+        List<String> selected = getSaveFolders(shortcut);
+        if (!selected.isEmpty()) return selected;
         List<String> roots = discover(shortcut);
         if (!roots.isEmpty()) saveMap(shortcut, roots);
         return roots;
@@ -241,10 +347,13 @@ public final class GameSaveManager {
 
     public static BackupResult backup(Shortcut shortcut, boolean automatic) {
         try {
-            File custom = customSaveFolder(shortcut);
+            List<File> customs = customSaveFolders(shortcut);
+            File custom = customs.isEmpty() ? null : customs.get(0);
             File profile = profileDir(shortcut);
-            if (custom != null && !custom.isDirectory()) {
-                return new BackupResult(false, null, 0, false, "The configured save folder does not exist");
+            boolean anyCustom = false;
+            for (File folder : customs) anyCustom |= folder.isDirectory();
+            if (custom != null && !anyCustom) {
+                return new BackupResult(false, null, 0, false, "The configured save folders do not exist");
             }
             if (custom == null && !profile.isDirectory()) {
                 return new BackupResult(false, null, 0, false, "Wine profile not found");
@@ -258,9 +367,10 @@ public final class GameSaveManager {
 
             File gameDir = getGameDir(shortcut);
             File canonicalGameDir = gameDir.getCanonicalFile();
-            if (custom != null && (canonicalGameDir.equals(custom)
-                    || canonicalGameDir.getPath().startsWith(custom.getPath() + File.separator))) {
-                return new BackupResult(false, null, 0, false, "The backup folder is inside the save folder");
+            for (File folder : customs) {
+                if (canonicalGameDir.equals(folder) || canonicalGameDir.getPath().startsWith(folder.getPath() + File.separator)) {
+                    return new BackupResult(false, null, 0, false, "The backup folder is inside the save folder");
+                }
             }
             if (!gameDir.exists() && !gameDir.mkdirs()) {
                 return new BackupResult(false, null, 0, wholeProfile, "Could not create save folder");
@@ -281,8 +391,15 @@ public final class GameSaveManager {
                 }
             }
 
-            int count = writeZip(custom == null ? profile : custom, effectiveRoots, tmp,
-                    custom == null ? "" : CUSTOM_ENTRY_PREFIX);
+            List<ZipSource> sources = new ArrayList<>();
+            if (custom == null) {
+                sources.add(new ZipSource(profile, effectiveRoots, ""));
+            } else {
+                for (int i = 0; i < customs.size(); i++) {
+                    if (customs.get(i).isDirectory()) sources.add(new ZipSource(customs.get(i), null, customPrefix(i)));
+                }
+            }
+            int count = writeZip(sources, tmp);
             if (count == 0) {
                 tmp.delete();
                 return new BackupResult(false, null, 0, wholeProfile, "No save files to back up");
@@ -318,7 +435,7 @@ public final class GameSaveManager {
                 return new RestoreResult(false, 0, "Could not create Wine profile");
             }
             File canonicalProfile = profile.getCanonicalFile();
-            File customTarget = null;
+            List<File> customTargets = null;
             int written = 0;
 
             try (ZipInputStream zis = new ZipInputStream(
@@ -326,15 +443,19 @@ public final class GameSaveManager {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
                     String name = entry.getName().replace('\\', '/');
-                    boolean customEntry = name.startsWith(CUSTOM_ENTRY_PREFIX);
-                    if (customEntry && customTarget == null) {
-                        customTarget = customSaveFolder(shortcut);
-                        if (customTarget == null) {
-                            return new RestoreResult(false, written, "Set the save folder before restoring this backup");
+                    int index = customIndex(name);
+                    boolean customEntry = index >= 0;
+                    File customTarget = null;
+                    if (customEntry) {
+                        if (customTargets == null) customTargets = customSaveFolders(shortcut);
+                        if (index >= customTargets.size()) {
+                            return new RestoreResult(false, written, "Set the save folders before restoring this backup");
                         }
+                        customTarget = customTargets.get(index);
+                        customTarget.mkdirs();
                     }
                     File target = customEntry ? customTarget : canonicalProfile;
-                    String rel = customEntry ? name.substring(CUSTOM_ENTRY_PREFIX.length()) : remapArchiveEntry(name);
+                    String rel = customEntry ? name.substring(name.indexOf('/') + 1) : remapArchiveEntry(name);
                     if (rel == null || rel.isEmpty()) {
                         zis.closeEntry();
                         continue;
@@ -377,7 +498,29 @@ public final class GameSaveManager {
         return new File(shortcut.container.getRootDir(), ".wine/drive_c/users/" + ImageFs.USER);
     }
 
-    private static int writeZip(File profile, List<String> roots, File out, String entryPrefix) throws IOException {
+    /** One tree to archive: {@code base} (or only {@code roots} below it), its entries under {@code prefix}. */
+    private static final class ZipSource {
+        final File base;
+        final List<String> roots;
+        final String prefix;
+
+        ZipSource(File base, List<String> roots, String prefix) {
+            this.base = base;
+            this.roots = roots;
+            this.prefix = prefix;
+        }
+    }
+
+    private static int writeZip(List<ZipSource> sources, File out) throws IOException {
+        int count = 0;
+        try (ZipOutputStream zos = new ZipOutputStream(
+                new BufferedOutputStream(new FileOutputStream(out)))) {
+            for (ZipSource source : sources) count += writeZipSource(zos, source.base, source.roots, source.prefix);
+        }
+        return count;
+    }
+
+    private static int writeZipSource(ZipOutputStream zos, File profile, List<String> roots, String entryPrefix) throws IOException {
         List<File> starts = new ArrayList<>();
         if (roots == null) {
             starts.add(profile);
@@ -393,8 +536,7 @@ public final class GameSaveManager {
 
         int count = 0;
         Set<String> seen = new HashSet<>();
-        try (ZipOutputStream zos = new ZipOutputStream(
-                new BufferedOutputStream(new FileOutputStream(out)))) {
+        {
             ArrayDeque<File> stack = new ArrayDeque<>(starts);
             while (!stack.isEmpty()) {
                 File f = stack.removeLast();

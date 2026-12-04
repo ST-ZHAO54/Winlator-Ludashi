@@ -70,6 +70,15 @@ jobs:
           -Pkotlin.compiler.execution.strategy=in-process
           --no-configuration-cache --stacktrace
 
+      - name: Unit test custom save folders
+        continue-on-error: true
+        run: >-
+          bash gradlew testDebugUnitTest --no-daemon --max-workers=2
+          --tests com.winlator.cmod.core.GameSaveManagerTest
+          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          --no-configuration-cache
+
       - name: Verify BANNERIN is packaged
         run: |
           set -euo pipefail

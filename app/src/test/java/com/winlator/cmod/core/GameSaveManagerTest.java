@@ -62,10 +62,49 @@ public class GameSaveManagerTest {
         assertArrayEquals(new byte[]{42}, Files.readAllBytes(restored.toPath()));
     }
 
-    @Test public void rejectsTraversalAndOtherDrives() {
-        for (String path : new String[]{"C:\\", "D:\\Game", "C:\\ProgramData\\..\\Game", "/ProgramData/Game"}) {
+    @Test public void rejectsDriveRootsAndTraversal() {
+        for (String path : new String[]{"C:\\", "D:/", "C:\\ProgramData\\..\\Game", "C:\\Game\\.\\Save", "C:\\a|b"}) {
             assertThrows(IOException.class, () -> GameSaveManager.normalizeSaveFolder(path));
         }
+    }
+
+    @Test public void normalizesAnyDriveLetter() throws Exception {
+        assertEquals("D:/Game/Save", GameSaveManager.normalizeSaveFolder("d:\\Game\\Save\\"));
+        assertEquals("C:/ProgramData/Game", GameSaveManager.normalizeSaveFolder("/ProgramData/Game"));
+    }
+
+    @Test public void backsUpAndRestoresSeveralFoldersOnDifferentDrives() throws Exception {
+        Shortcut shortcut = shortcut();
+        File wine = new File(shortcut.container.getRootDir(), ".wine");
+        File gameDrive = temporary.newFolder("games");
+        assertTrue(new File(wine, "dosdevices").mkdirs());
+        Files.createSymbolicLink(new File(wine, "dosdevices/d:").toPath(), gameDrive.toPath());
+        File first = new File(wine, "drive_c/ProgramData/Game");
+        File second = new File(gameDrive, "Game/Save");
+        assertTrue(first.mkdirs());
+        assertTrue(second.mkdirs());
+        File a = new File(first, "settings.ini");
+        File b = new File(second, "slot1.sav");
+        Files.write(a.toPath(), new byte[]{1});
+        Files.write(b.toPath(), new byte[]{2});
+
+        GameSaveManager.setLocations(shortcut, java.util.Arrays.asList("C:\\ProgramData\\Game", "D:\\Game\\Save"),
+                temporary.newFolder().getPath());
+        Shortcut reloaded = new Shortcut(shortcut.container, shortcut.file);
+        assertEquals(java.util.Arrays.asList("C:\\ProgramData\\Game", "D:\\Game\\Save"), GameSaveManager.getSaveFolders(reloaded));
+        GameSaveManager.BackupResult backup = GameSaveManager.backup(reloaded, true);
+        assertTrue(backup.error, backup.ok);
+        assertEquals(2, backup.fileCount);
+        assertTrue(a.delete());
+        assertTrue(b.delete());
+        assertTrue(GameSaveManager.restoreLatest(reloaded).ok);
+        assertArrayEquals(new byte[]{1}, Files.readAllBytes(a.toPath()));
+        assertArrayEquals(new byte[]{2}, Files.readAllBytes(b.toPath()));
+    }
+
+    @Test public void refusesADriveTheContainerDoesNotHave() throws Exception {
+        Shortcut shortcut = shortcut();
+        assertThrows(IOException.class, () -> GameSaveManager.setLocations(shortcut, "Q:\\Saves", null));
     }
 
     private Shortcut shortcut() throws IOException {
