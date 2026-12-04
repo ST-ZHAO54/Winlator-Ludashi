@@ -84,6 +84,27 @@ jobs:
           print("BANNERIN packaged:", sys.argv[1])
           PY
 
+      - name: Check the native libraries load on a device
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          # The libraries must load on a device: only system libraries as dependencies, and the
+          # JNI entry points and libc interposers exported.
+          tmp=$(mktemp -d)
+          unzip -q -o "$apk" lib/arm64-v8a/libbannerin.so lib/arm64-v8a/libfakeinput.so -d "$tmp"
+          for lib in libbannerin.so libfakeinput.so; do
+            f="$tmp/lib/arm64-v8a/$lib"
+            echo "== $lib"; readelf -h "$f" | grep -E 'Class|Machine'
+            needed=$(readelf -d "$f" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
+            echo "NEEDED: $needed"
+            for n in $needed; do
+              case "$n" in libc.so|libm.so|libdl.so|liblog.so) ;; *) echo "::error::$lib needs $n"; exit 1 ;; esac
+            done
+          done
+          nm -D --defined-only "$tmp/lib/arm64-v8a/libbannerin.so" | grep -c Java_com_winlator_cmod_inputcontrols_BannerinWriter_ | tee /dev/stderr | grep -qx 14
+          nm -D --defined-only "$tmp/lib/arm64-v8a/libfakeinput.so" | grep -wE 'open|openat|ioctl|read|poll'
+
       - name: Report runner resources on failure
         if: failure()
         run: |

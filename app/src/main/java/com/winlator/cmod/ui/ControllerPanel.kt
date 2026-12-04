@@ -61,16 +61,8 @@ internal fun ControllerPanel(activity: XServerDisplayActivity) {
         stringResource(R.string.controller_buttons_tab),
         stringResource(R.string.pad_tab),
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        tabs.forEachIndexed { i, label ->
-            FilterChip(
-                selected = tab == i,
-                onClick = { tab = i },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
+    // Five sub-tabs do not fit one row of the sidebar panel: wrap them, three per row.
+    ChipRow(tabs, tab, perRow = 3) { tab = it }
     when (tab) {
         0 -> PlayersTab(activity, winHandler)
         1 -> GyroTab(activity, winHandler)
@@ -327,6 +319,8 @@ private fun ButtonsTab(activity: XServerDisplayActivity) {
 private fun PadTab(activity: XServerDisplayActivity) {
     val fromEnv = stringResource(R.string.pad_from_env)
 
+    PadStatusCard()
+
     Card {
         Label(stringResource(R.string.pad_identity))
         val choices = remember { activity.ctlControllerIdentityChoices() }
@@ -408,6 +402,57 @@ private fun PadTab(activity: XServerDisplayActivity) {
             Hint(stringResource(R.string.pad_direct_xinput_hint))
         }
     }
+}
+
+/**
+ * What the BANNERIN transport is doing right now, refreshed every second: whether the native
+ * writer loaded, and per player slot how many states the app sent, how many times a game process
+ * opened the pad and how many input events those readers got. "Game reads 0" while a pad is
+ * pressed means the game side never attached.
+ */
+@Composable
+private fun PadStatusCard() {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            tick++
+        }
+    }
+    Card {
+        Label(stringResource(R.string.pad_status))
+        // Reading the ticker here recomposes the card, and re-reads the counters, every second.
+        val rows = if (tick >= 0) padStatusRows() else emptyList()
+        if (!com.winlator.cmod.inputcontrols.BannerinWriter.isNativeLoaded()) {
+            Text(stringResource(R.string.pad_status_no_native), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error)
+        } else if (rows.isEmpty()) {
+            Text(stringResource(R.string.pad_status_no_slots), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error)
+        } else {
+            rows.forEach { r ->
+                Text(stringResource(R.string.pad_status_slot, r[0], r[1], r[2], r[3]),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Per prepared slot: player number, states sent, game opens, events read. */
+private fun padStatusRows(): List<LongArray> {
+    if (!com.winlator.cmod.inputcontrols.BannerinWriter.isNativeLoaded()) return emptyList()
+    val out = ArrayList<LongArray>()
+    for (slot in 0 until 4) {
+        fun stat(which: Int) = com.winlator.cmod.inputcontrols.BannerinWriter.getSlotStat(slot, which)
+        if (stat(com.winlator.cmod.inputcontrols.BannerinWriter.STAT_HAS_BACKING) == 0L) continue
+        out.add(longArrayOf(
+            (slot + 1).toLong(),
+            stat(com.winlator.cmod.inputcontrols.BannerinWriter.STAT_PUBLISHES),
+            stat(com.winlator.cmod.inputcontrols.BannerinWriter.STAT_READER_ATTACHES),
+            stat(com.winlator.cmod.inputcontrols.BannerinWriter.STAT_READER_EVENTS),
+        ))
+    }
+    return out
 }
 
 // ---- Building blocks ----

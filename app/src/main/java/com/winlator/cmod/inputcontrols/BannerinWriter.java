@@ -301,6 +301,11 @@ public final class BannerinWriter {
     }
 
     /** A counter for diagnostics (see the STAT_* constants), or 0. */
+    /** Whether libbannerin.so loaded; without it no controller reaches the game. */
+    public static boolean isNativeLoaded() {
+        return NATIVE_OK;
+    }
+
     public static long getSlotStat(int slot, int which) {
         if (!NATIVE_OK || !validSlot(slot)) return 0;
         return nativeStat(slot, which);

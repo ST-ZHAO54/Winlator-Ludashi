@@ -197,11 +197,77 @@ static void bannerin_log_line(int level, const char *line) {
   syscall(SYS_write, STDERR_FILENO, out, static_cast<size_t>(n));
 }
 
+// Ludashi copies this library to <imagefs>/usr/lib and the app keeps the pad nodes in
+// <imagefs>/dev/input and the BANNERIN slot files in <imagefs>/dev/bannerin. A process whose
+// environment lost FAKE_EVDEV_DIR / FAKE_EVDEV_MEMFD_PATHS (a Wine service started with a rebuilt
+// environment) finds them from where this library lives, instead of seeing no controller at all.
+static char derived_hook_dir[512];
+
+static bool derive_imagefs_root(char *out, size_t size) {
+  Dl_info info = {};
+  if (!dladdr(reinterpret_cast<void *>(&derive_imagefs_root), &info) || !info.dli_fname)
+    return false;
+  const char *marker = strstr(info.dli_fname, "/usr/lib/libfakeinput.so");
+  if (!marker || marker == info.dli_fname)
+    return false;
+  size_t len = static_cast<size_t>(marker - info.dli_fname);
+  if (len + 1 > size)
+    return false;
+  memcpy(out, info.dli_fname, len);
+  out[len] = '\0';
+  return true;
+}
+
+static void apply_env_fallbacks() {
+  char root[400];
+  bool have_root = false;
+  const char *dir = getenv("FAKE_EVDEV_DIR");
+  if (!dir || !*dir) {
+    have_root = derive_imagefs_root(root, sizeof(root));
+    if (have_root) {
+      snprintf(derived_hook_dir, sizeof(derived_hook_dir), "%s/dev/input", root);
+      hook_dir = derived_hook_dir;
+    }
+  }
+  const char *paths = getenv("FAKE_EVDEV_MEMFD_PATHS");
+  if (paths && *paths)
+    return;
+  // <dirname(hook dir)>/bannerin/pad<N>, the layout BannerinWriter.backingFile() uses.
+  char base[512];
+  const char *input_dir = hook_dir ? hook_dir : dir;
+  if (input_dir && *input_dir) {
+    snprintf(base, sizeof(base), "%s", input_dir);
+    size_t n = strlen(base);
+    while (n > 1 && base[n - 1] == '/')
+      base[--n] = '\0';
+    char *slash = strrchr(base, '/');
+    if (!slash || slash == base)
+      return;
+    *slash = '\0';
+  } else if (have_root || derive_imagefs_root(root, sizeof(root))) {
+    snprintf(base, sizeof(base), "%s/dev", root);
+  } else {
+    return;
+  }
+  char value[4 * 560];
+  size_t used = 0;
+  for (int slot = 0; slot < 4; slot++) {
+    int w = snprintf(value + used, sizeof(value) - used, "%s%d=%s/bannerin/pad%d",
+                     slot ? ";" : "", slot, base, slot);
+    if (w < 0 || static_cast<size_t>(w) >= sizeof(value) - used)
+      return;
+    used += static_cast<size_t>(w);
+  }
+  setenv("FAKE_EVDEV_MEMFD_PATHS", value, 0);
+}
+
 __attribute__((constructor)) static void library_init() {
-  if (!hook_dir)
-    hook_dir = getenv("FAKE_EVDEV_DIR")
-                   ? getenv("FAKE_EVDEV_DIR")
-                   : "/data/data/com.termux/files/home/fake-input";
+  if (!hook_dir) {
+    hook_dir = getenv("FAKE_EVDEV_DIR");
+    apply_env_fallbacks();
+    if (!hook_dir || !*hook_dir)
+      hook_dir = "/data/data/com.termux/files/home/fake-input";
+  }
   udev_data_dir = getenv("FAKE_UDEV_DATA_DIR");
 
   pad_identity = find_pad_identity(getenv("FAKE_EVDEV_IDENTITY"));
@@ -209,7 +275,9 @@ __attribute__((constructor)) static void library_init() {
   Logger::init();
   if (Logger::log_enabled)
     bannerin_set_logger(bannerin_log_line);
-  bannerin_init();
+  int mask = bannerin_init();
+  Logger::log("fakeinput: pid %d hook dir %s, slots 0x%x from %s\n", getpid(), hook_dir, mask,
+              getenv("FAKE_EVDEV_MEMFD_PATHS") ? getenv("FAKE_EVDEV_MEMFD_PATHS") : "(unset)");
 }
 
 // Force feedback. Every pad fd is a BANNERIN handle, and BANNERIN's effect engine owns its effects:
