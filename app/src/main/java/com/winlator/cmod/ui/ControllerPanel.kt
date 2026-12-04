@@ -1,6 +1,11 @@
 package com.winlator.cmod.ui
 
 import android.view.KeyEvent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,8 +66,7 @@ internal fun ControllerPanel(activity: XServerDisplayActivity) {
         stringResource(R.string.controller_buttons_tab),
         stringResource(R.string.pad_tab),
     )
-    // Five sub-tabs do not fit one row of the sidebar panel: wrap them, three per row.
-    ChipRow(tabs, tab, perRow = 3) { tab = it }
+    TabStrip(tabs, tab) { tab = it }
     when (tab) {
         0 -> PlayersTab(activity, winHandler)
         1 -> GyroTab(activity, winHandler)
@@ -457,6 +461,40 @@ private fun padStatusRows(): List<LongArray> {
 
 // ---- Building blocks ----
 
+/**
+ * The sub-tabs: one row of compact pills, each sized to its whole label on one line. When they do
+ * not all fit the panel (large system font, narrow sidebar) the row scrolls sideways instead of
+ * squeezing or breaking the labels.
+ */
+@Composable
+private fun TabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            val on = selected == i
+            Surface(
+                onClick = { if (!on) onSelect(i) },
+                shape = WinZShapes.Small,
+                color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                contentColor = if (on) MaterialTheme.colorScheme.onSecondaryContainer
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = if (on) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Text(
+                    label,
+                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun Card(content: @Composable () -> Unit) {
     Surface(shape = WinZShapes.Medium, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
@@ -496,7 +534,10 @@ private fun ChipRow(options: List<String>, selected: Int, enabled: Boolean = tru
                         selected = selected == i,
                         onClick = { if (selected != i) onSelect(i) },
                         enabled = enabled,
-                        label = { Text(options[i], maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        label = {
+                            Text(options[i], Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
