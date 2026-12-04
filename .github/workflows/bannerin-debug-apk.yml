@@ -1,0 +1,100 @@
+name: BANNERIN debug APK
+
+# Test build of the BANNERIN controller port. Debug-signed (the Android debug key generated on the
+# runner), so it needs no signing secrets and works in a fork. A debug-signed APK cannot update a
+# release-signed Ludashi install: uninstall that first (back up containers) or use another device.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "feature/bannerin"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bannerin-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Cache native shader tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ludashi-ci-tools
+          key: native-tools-${{ runner.os }}-${{ hashFiles('.github/scripts/prepare-native-tools.sh') }}
+      - name: Prepare native tools without apt
+        run: bash .github/scripts/prepare-native-tools.sh
+
+      - name: Install Rust (host + Android target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Test the BANNERIN controller transport and evdev layer
+        run: python3 app/src/main/cpp/winlator/tests/test_fakeinput_bannerin.py
+
+      - name: Cache llvm-mingw (BANNERIN-XInput)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/llvm-mingw-bylaws-20250920
+          key: llvm-mingw-bylaws-20250920-${{ runner.os }}-x86_64
+      - name: Build BANNERIN-XInput DLLs into assets
+        run: bash app/src/main/cpp/bannerin/xinput/build.sh dlls app/src/main/assets/bannerin-xinput
+
+      - name: Verify or build Ludashi Steam launcher
+        run: bash .github/scripts/prepare-steam-launcher.sh
+
+      - name: Download verified Gradle distribution with fallback
+        run: bash .github/scripts/prepare-gradle.sh
+
+      - name: Build debug APK
+        run: >-
+          bash gradlew assembleDebug --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
+          -Pkotlin.compiler.execution.strategy=in-process
+          --no-configuration-cache --stacktrace
+
+      - name: Verify BANNERIN is packaged
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          names = set(zipfile.ZipFile(sys.argv[1]).namelist())
+          for n in ("lib/arm64-v8a/libbannerin.so", "lib/arm64-v8a/libfakeinput.so",
+                    "assets/bannerin-xinput/manifest.json"):
+              assert n in names, n + " missing"
+          print("BANNERIN packaged:", sys.argv[1])
+          PY
+
+      - name: Report runner resources on failure
+        if: failure()
+        run: |
+          free -h
+          df -h
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ludashi-BANNERIN-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
