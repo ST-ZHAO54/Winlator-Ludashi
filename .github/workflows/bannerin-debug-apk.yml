@@ -72,12 +72,30 @@ jobs:
 
       - name: Unit test custom save folders
         continue-on-error: true
-        run: >-
-          bash gradlew testDebugUnitTest --no-daemon --max-workers=2
-          --tests com.winlator.cmod.core.GameSaveManagerTest
-          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
-          -Pkotlin.compiler.execution.strategy=in-process
-          --no-configuration-cache
+        run: |
+          set +e
+          bash gradlew testDebugUnitTest --no-daemon --max-workers=2 \
+            --tests com.winlator.cmod.core.GameSaveManagerTest \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            --no-configuration-cache > unit-test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            # Logs can't be read from outside, so report failures as annotations.
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              [ -f "$f" ] && python3 -c "
+          import sys, xml.etree.ElementTree as ET
+          for tc in ET.parse(sys.argv[1]).getroot().iter('testcase'):
+              for fl in list(tc.findall('failure')) + list(tc.findall('error')):
+                  msg = (fl.get('message') or fl.text or '').replace('\n', ' ')[:500]
+                  print('::error title=' + tc.get('name') + '::' + msg)
+          " "$f"
+            done
+            grep -E "^e: |error:|FAILED|Exception|expected|at com\.winlator" unit-test.log | head -6 | while IFS= read -r line; do
+              echo "::error title=unit test::${line:0:400}"
+            done
+          fi
+          exit $status
 
       - name: Verify BANNERIN is packaged
         run: |
