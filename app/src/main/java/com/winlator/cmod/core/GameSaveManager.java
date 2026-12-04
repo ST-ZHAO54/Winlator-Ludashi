@@ -183,8 +183,8 @@ public final class GameSaveManager {
         if (path.length() >= 2 && path.charAt(1) == ':' && Character.isLetter(path.charAt(0))) {
             drive = Character.toUpperCase(path.charAt(0));
             path = path.substring(2);
-            while (path.startsWith("/")) path = path.substring(1);
         }
+        while (path.startsWith("/")) path = path.substring(1);
         while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
         if (path.isEmpty()) throw new IOException("Choose a folder inside the drive, not the drive itself");
         for (String part : path.split("/", -1)) {
