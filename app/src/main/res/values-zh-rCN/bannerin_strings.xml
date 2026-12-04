@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pad_tab">手柄</string>
+    <string name="pad_identity">控制器类型</string>
+    <string name="pad_identity_hint">控制器向游戏报告的类型:有些游戏会据此选择按键图标,或只接受特定手柄。更改后控制器会重新连接。</string>
+    <string name="pad_from_env">由环境变量设置,请在那里修改。</string>
+    <string name="pad_dinput_vibration">DirectInput 振动</string>
+    <string name="pad_dinput_vibration_hint">让 DirectInput 游戏(很多赛车和飞行游戏)可以让控制器振动。更改后控制器会重新连接。</string>
+    <string name="pad_stick_updates">摇杆更新</string>
+    <string name="pad_stick_updates_hint">“自动”每个游戏帧最多发送一次摇杆更新,避免每帧只读取一次输入的游戏出现滞后。立即生效。</string>
+    <string-array name="pad_stick_mode_entries">
+        <item>自动</item>
+        <item>固定</item>
+        <item>不限</item>
+    </string-array>
+    <string name="pad_stick_rate_auto">每秒最多 %d 次</string>
+    <string name="pad_stick_rate_fixed">每秒 %d 次</string>
+    <string name="pad_direct_xinput">直连 XInput</string>
+    <string name="pad_direct_xinput_hint">XInput 游戏直接读取控制器,不经过 Wine 的控制器层,按键不会丢失或延迟。下次启动时生效。</string>
+    <string name="pad_direct_xinput_missing">此版本不包含直连 XInput 的 DLL。</string>
+    <string name="pad_direct_xinput_active">本次会话已启用。</string>
+    <string name="pad_direct_xinput_inactive">本次会话未启用。</string>
+    <string name="pad_status">连接状态</string>
+    <string name="pad_status_no_native">控制器库(libbannerin.so)未加载,控制器无法连接到游戏。</string>
+    <string name="pad_status_no_slots">还没有准备好控制器槽位,游戏看不到控制器。</string>
+    <string name="pad_status_slot">发送 %1$d · 打开 %2$d · 读取 %3$d</string>
+</resources>
