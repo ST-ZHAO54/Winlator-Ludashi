@@ -1,0 +1,411 @@
+package com.winlator.cmod.ui
+
+import android.view.KeyEvent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.winlator.cmod.R
+import com.winlator.cmod.XServerDisplayActivity
+import com.winlator.cmod.ui.theme.WinZShapes
+import com.winlator.cmod.winhandler.WinHandler
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+// Unified controller settings, modelled on Bannerlator's in-game Controls tab: one panel with
+// segmented sub-tabs (Players / Gyro / Vibration / Buttons) instead of separate dialogs. Every
+// change goes through XServerDisplayActivity's ctl* methods, which apply it to WinHandler live and
+// save it per game (or per container) exactly like the legacy dialogs.
+
+@Composable
+internal fun ControllerPanel(activity: XServerDisplayActivity) {
+    val winHandler = activity.winHandler ?: return
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = listOf(
+        stringResource(R.string.players),
+        stringResource(R.string.gyroscope),
+        stringResource(R.string.vibration),
+        stringResource(R.string.controller_buttons_tab),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tabs.forEachIndexed { i, label ->
+            FilterChip(
+                selected = tab == i,
+                onClick = { tab = i },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    when (tab) {
+        0 -> PlayersTab(activity, winHandler)
+        1 -> GyroTab(activity, winHandler)
+        2 -> VibrationTab(activity, winHandler)
+        else -> ButtonsTab(activity)
+    }
+}
+
+// ---- Players ----
+
+@Composable
+private fun PlayersTab(activity: XServerDisplayActivity, winHandler: WinHandler) {
+    // Slot occupancy changes with hot-plug; re-read it every second while the tab is visible.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(1000); tick++ }
+    }
+    val slots = remember(tick) { winHandler.playerSlotAssignments }
+    val slotEntries = stringArrayResource(R.array.players_slot_entries).toList()
+
+    if (slots.isEmpty()) Hint(stringResource(R.string.players_none))
+    slots.forEach { info ->
+        Card {
+            val name = if (info.isOnScreen) stringResource(R.string.players_on_screen) else info.displayName
+            val now = if (info.currentSlot >= 0) stringResource(R.string.players_now_player, info.currentSlot + 1)
+                      else stringResource(R.string.players_now_none)
+            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(now, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Positions: 0 Auto, 1..4 Player 1..4, 5 Ignore.
+                val sel = when {
+                    info.override == WinHandler.SLOT_IGNORE -> 5
+                    info.override >= 0 -> info.override + 1
+                    else -> 0
+                }
+                Box(Modifier.weight(1f)) {
+                    Dropdown(slotEntries, sel) { pos ->
+                        val desired = when (pos) { 0 -> -1; 5 -> WinHandler.SLOT_IGNORE; else -> pos - 1 }
+                        if (desired != info.override) {
+                            activity.ctlSetPlayerSlot(info.descriptor, desired)
+                            tick++
+                        }
+                    }
+                }
+                if (!info.isOnScreen && info.currentSlot >= 0) {
+                    OutlinedButton({ winHandler.testRumble(info.currentSlot) }, shape = WinZShapes.Small) {
+                        Text(stringResource(R.string.players_identify))
+                    }
+                }
+            }
+        }
+    }
+
+    Card {
+        Label(stringResource(R.string.players_on_screen_mode))
+        var mode by remember { mutableIntStateOf(activity.ctlOnScreenControllerMode()) }
+        Dropdown(stringArrayResource(R.array.players_on_screen_mode_entries).toList(), mode) {
+            mode = it
+            activity.ctlSetOnScreenControllerMode(it)
+        }
+        var autoHide by remember { mutableStateOf(activity.ctlAutoHideControlsOnPad()) }
+        SwitchRow(stringResource(R.string.players_auto_hide), autoHide) {
+            autoHide = it
+            activity.ctlSetAutoHideControlsOnPad(it)
+            tick++
+        }
+    }
+    OutlinedButton({ activity.ctlResetInput(); tick++ }, Modifier.fillMaxWidth(), shape = WinZShapes.Medium) {
+        Text(stringResource(R.string.players_reset_input))
+    }
+    Hint(stringResource(R.string.players_hint))
+}
+
+// ---- Gyro ----
+
+@Composable
+private fun GyroTab(activity: XServerDisplayActivity, winHandler: WinHandler) {
+    if (!activity.ctlHasGyroSensor()) {
+        Hint(stringResource(R.string.gyro_not_available))
+        return
+    }
+    var enabled by remember { mutableStateOf(winHandler.isGyroEnabled) }
+    var target by remember { mutableIntStateOf(winHandler.gyroTarget) }
+    var mode by remember { mutableIntStateOf(winHandler.gyroMode) }
+    var activator by remember { mutableIntStateOf(winHandler.gyroActivator) }
+    var activationMode by remember { mutableIntStateOf(winHandler.gyroActivationMode) }
+    var invertX by remember { mutableStateOf(winHandler.isGyroInvertX) }
+    var invertY by remember { mutableStateOf(winHandler.isGyroInvertY) }
+
+    Card {
+        SwitchRow(stringResource(R.string.gyro_enable), enabled) {
+            enabled = it
+            activity.ctlSetGyroEnabled(it)
+        }
+    }
+    Card {
+        Label(stringResource(R.string.gyro_target))
+        ChipRow(stringArrayResource(R.array.gyro_target_entries).toList(), target) {
+            target = it
+            activity.ctlSetGyroTarget(it)
+            mode = winHandler.gyroMode // the mouse target forces rate mode
+        }
+        Spacer(Modifier.height(8.dp))
+        Label(stringResource(R.string.gyro_mode))
+        val modeLocked = target == WinHandler.GYRO_TARGET_MOUSE || !activity.ctlHasRotationSensor()
+        ChipRow(stringArrayResource(R.array.gyro_mode_entries).toList(), mode, enabled = !modeLocked) {
+            activity.ctlSetGyroMode(it)
+            mode = winHandler.gyroMode
+        }
+    }
+    Card {
+        Label(stringResource(R.string.gyro_activator))
+        Dropdown(stringArrayResource(R.array.gyro_activator_entries).toList(), activator) {
+            activator = it
+            activity.ctlSetGyroActivator(it)
+        }
+        Spacer(Modifier.height(8.dp))
+        Label(stringResource(R.string.gyro_activation_mode))
+        ChipRow(stringArrayResource(R.array.gyro_activation_mode_entries).toList(), activationMode) {
+            activationMode = it
+            activity.ctlSetGyroActivationMode(it)
+        }
+    }
+    Card {
+        SliderRow(stringResource(R.string.gyro_sensitivity), winHandler.gyroSensitivity, 0.1f..10f, 98,
+            { String.format(Locale.US, "%.1f", it) },
+            { v, persist -> activity.ctlSetGyroSensitivity(v, persist) })
+        SliderRow(stringResource(R.string.gyro_deadzone), winHandler.gyroDeadzone, 0f..0.5f, 49,
+            { String.format(Locale.US, "%.2f", it) },
+            { v, persist -> activity.ctlSetGyroDeadzone(v, persist) })
+        SliderRow(stringResource(R.string.gyro_smoothing), winHandler.gyroSmoothing, 0f..0.95f, 18,
+            { String.format(Locale.US, "%.2f", it) },
+            { v, persist -> activity.ctlSetGyroSmoothing(v, persist) })
+        SwitchRow(stringResource(R.string.gyro_invert_x), invertX) { invertX = it; activity.ctlSetGyroInvertX(it) }
+        SwitchRow(stringResource(R.string.gyro_invert_y), invertY) { invertY = it; activity.ctlSetGyroInvertY(it) }
+    }
+    Card {
+        var status by remember {
+            mutableIntStateOf(if (activity.ctlIsGyroCalibrated()) R.string.gyro_calibrated else R.string.gyro_not_calibrated)
+        }
+        var busy by remember { mutableStateOf(false) }
+        Text(stringResource(status), style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({
+                busy = true
+                status = R.string.gyro_calibrating
+                activity.ctlCalibrateGyro { code ->
+                    busy = false
+                    status = when (code) {
+                        0 -> R.string.gyro_calibrated
+                        1 -> R.string.gyro_calibration_moved
+                        else -> R.string.gyro_calibration_failed
+                    }
+                }
+            }, Modifier.weight(1f), enabled = !busy && activity.ctlHasRateSensor(), shape = WinZShapes.Small) {
+                Text(stringResource(R.string.gyro_calibrate), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton({
+                activity.ctlClearGyroCalibration()
+                status = R.string.gyro_not_calibrated
+            }, Modifier.weight(1f), enabled = !busy, shape = WinZShapes.Small) {
+                Text(stringResource(R.string.gyro_clear_calibration), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (mode == WinHandler.GYRO_MODE_ORIENTATION) {
+            OutlinedButton({ activity.ctlRecenterGyro() }, Modifier.fillMaxWidth(), shape = WinZShapes.Small) {
+                Text(stringResource(R.string.gyro_recenter))
+            }
+        }
+    }
+    Hint(stringResource(R.string.gyro_hint))
+}
+
+// ---- Vibration ----
+
+@Composable
+private fun VibrationTab(activity: XServerDisplayActivity, winHandler: WinHandler) {
+    var master by remember { mutableStateOf(winHandler.isVibrationMasterEnabled) }
+    var mode by remember { mutableIntStateOf(winHandler.vibrationMode) }
+    var motors by remember { mutableIntStateOf(winHandler.rumbleMotors) }
+
+    Card {
+        SwitchRow(stringResource(R.string.vibration_master), master) {
+            master = it
+            activity.ctlSetVibrationMaster(it)
+        }
+    }
+    Card {
+        Label(stringResource(R.string.vibration_mode))
+        ChipRow(stringArrayResource(R.array.vibration_mode_entries).toList(), mode, enabled = master, perRow = 2) {
+            mode = it
+            activity.ctlSetVibrationMode(it)
+        }
+        Spacer(Modifier.height(8.dp))
+        Label(stringResource(R.string.vibration_motors))
+        ChipRow(stringArrayResource(R.array.vibration_motors_entries).toList(), motors, enabled = master) {
+            activity.ctlSetRumbleMotors(it)
+            motors = winHandler.rumbleMotors
+        }
+        Spacer(Modifier.height(4.dp))
+        SliderRow(stringResource(R.string.vibration_intensity), winHandler.vibrationIntensity.toFloat(), 0f..100f, 19,
+            { "${it.toInt()}%" },
+            { v, persist -> activity.ctlSetVibrationIntensity(v.toInt(), persist) }, enabled = master)
+    }
+    Card {
+        Label(stringResource(R.string.vibration_slots))
+        for (slot in 0 until winHandler.maxControllers) {
+            var on by remember(slot) { mutableStateOf(winHandler.isVibrationEnabledForSlot(slot)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.vibration_slot, slot + 1), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton({ winHandler.testRumble(slot) }, enabled = master && winHandler.slotHasVibrator(slot),
+                    shape = WinZShapes.Small) { Text(stringResource(R.string.vibration_test)) }
+                Spacer(Modifier.width(8.dp))
+                Switch(on, { on = it; winHandler.setVibrationEnabledForSlot(slot, it) }, enabled = master)
+            }
+        }
+    }
+    Hint(stringResource(R.string.vibration_hint))
+}
+
+// ---- Buttons ----
+
+private val MENU_BUTTON_CODES = intArrayOf(0, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START,
+    KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR)
+
+@Composable
+private fun ButtonsTab(activity: XServerDisplayActivity) {
+    Card {
+        Label(stringResource(R.string.controller_menu_button))
+        var sel by remember { mutableIntStateOf(MENU_BUTTON_CODES.indexOf(activity.ctlMenuButtonKeyCode()).coerceAtLeast(0)) }
+        Dropdown(stringArrayResource(R.array.controller_menu_button_entries).toList(), sel) {
+            sel = it
+            activity.ctlSetMenuButtonKeyCode(MENU_BUTTON_CODES[it])
+        }
+    }
+    Card {
+        Text(stringResource(R.string.controller_test_hint), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton({ activity.ctlOpenControllerTest() }, Modifier.fillMaxWidth(), shape = WinZShapes.Small) {
+            Text(stringResource(R.string.controller_test))
+        }
+    }
+}
+
+// ---- Building blocks ----
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Surface(shape = WinZShapes.Medium, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked, onChange, enabled = enabled)
+    }
+}
+
+/** Equal-width selectable chips, wrapped into rows of [perRow] (Bannerlator's ModeChipGrid). */
+@Composable
+private fun ChipRow(options: List<String>, selected: Int, enabled: Boolean = true, perRow: Int = 3, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.indices.chunked(perRow).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    FilterChip(
+                        selected = selected == i,
+                        onClick = { if (selected != i) onSelect(i) },
+                        enabled = enabled,
+                        label = { Text(options[i], maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Dropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth(), shape = WinZShapes.Small) {
+            Text(options.getOrElse(selected) { options.firstOrNull().orEmpty() }, Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Outlined.KeyboardArrowDown, null)
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            options.forEachIndexed { i, text ->
+                DropdownMenuItem(text = { Text(text) }, onClick = {
+                    expanded = false
+                    if (i != selected) onSelect(i)
+                })
+            }
+        }
+    }
+}
+
+/** A slider applied live while dragging and saved once on release. */
+@Composable
+private fun SliderRow(
+    label: String,
+    initial: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    format: (Float) -> String,
+    onChange: (Float, Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    var value by remember { mutableFloatStateOf(initial.coerceIn(range)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(format(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    }
+    Slider(value, { value = it; onChange(it, false) }, enabled = enabled, valueRange = range, steps = steps,
+        onValueChangeFinished = { onChange(value, true) })
+}

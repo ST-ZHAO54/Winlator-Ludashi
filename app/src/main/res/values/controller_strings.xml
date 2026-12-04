@@ -89,6 +89,8 @@
     <string name="controller_menu_button">Extra menu button (Guide/Home/Back always open the menu)</string>
     <string name="controller_test">Test controllers</string>
     <string name="controller_test_hint">Press buttons and move the sticks. While this window is open, controller input does not reach the game.</string>
+    <string name="controller_buttons_tab">Buttons</string>
+    <string name="controller_settings">Controller</string>
     <string-array name="controller_menu_button_entries">
         <item>None</item>
         <item>Select / View</item>

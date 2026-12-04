@@ -87,6 +87,8 @@
     <string name="controller_menu_button">Botão extra de menu (Guide/Home/Voltar sempre abrem o menu)</string>
     <string name="controller_test">Testar controles</string>
     <string name="controller_test_hint">Pressione os botões e mova os analógicos. Enquanto esta janela estiver aberta, a entrada do controle não chega ao jogo.</string>
+    <string name="controller_buttons_tab">Botões</string>
+    <string name="controller_settings">Controle</string>
     <string-array name="controller_menu_button_entries">
         <item>Nenhum</item>
         <item>Select / View</item>

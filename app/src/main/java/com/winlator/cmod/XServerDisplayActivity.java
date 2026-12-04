@@ -1624,6 +1624,170 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 + com.winlator.cmod.core.RumbleMotors.deviceNote() + ")");
     }
 
+    // ---- Controller settings API ----
+    // One place that applies AND persists each controller setting. The unified Controller panel in
+    // the sidebar (ui/ControllerPanel.kt) and the legacy dialogs both go through these, so a value
+    // changed in either is applied to WinHandler live and saved per game (or container) the same way.
+
+    public boolean ctlHasGyroSensor() { return gyroSensor != null || gyroRotationSensor != null; }
+    public boolean ctlHasRotationSensor() { return gyroRotationSensor != null; }
+    public boolean ctlHasRateSensor() { return gyroSensor != null; }
+
+    public void ctlSetGyroEnabled(boolean enabled) {
+        if (winHandler == null) return;
+        winHandler.setGyroEnabled(enabled);
+        persistControllerExtra("gyroEnabled", enabled ? "1" : "0");
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroTarget(int target) {
+        if (winHandler == null) return;
+        winHandler.setGyroTarget(target);
+        persistControllerExtra("gyroTarget", String.valueOf(target));
+        persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setGyroMode(mode);
+        persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroActivator(int activator) {
+        if (winHandler == null) return;
+        winHandler.setGyroActivator(activator);
+        persistControllerExtra("gyroActivator", String.valueOf(activator));
+    }
+
+    public void ctlSetGyroActivationMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setGyroActivationMode(mode);
+        persistControllerExtra("gyroActivationMode", String.valueOf(mode));
+    }
+
+    /** persist=false while a slider is being dragged; true once on release. */
+    public void ctlSetGyroSensitivity(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroSensitivity(value);
+        if (persist) persistControllerExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity()));
+    }
+
+    public void ctlSetGyroDeadzone(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroDeadzone(value);
+        if (persist) persistControllerContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone()));
+    }
+
+    public void ctlSetGyroSmoothing(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroSmoothing(value);
+        if (persist) persistControllerContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing()));
+    }
+
+    public void ctlSetGyroInvertX(boolean invert) {
+        if (winHandler == null) return;
+        winHandler.setGyroInvertX(invert);
+        persistControllerExtra("gyroInvertX", invert ? "1" : "0");
+    }
+
+    public void ctlSetGyroInvertY(boolean invert) {
+        if (winHandler == null) return;
+        winHandler.setGyroInvertY(invert);
+        persistControllerExtra("gyroInvertY", invert ? "1" : "0");
+    }
+
+    public void ctlRecenterGyro() {
+        if (winHandler != null) winHandler.recenterGyroOrientation();
+    }
+
+    public boolean ctlIsGyroCalibrated() { return GyroCalibrator.isCalibrated(this); }
+
+    /** Runs a calibration pass; onDone gets 0 = success, 1 = the device moved, 2 = failed. */
+    public void ctlCalibrateGyro(java.util.function.IntConsumer onDone) {
+        if (gyroSensor == null) { onDone.accept(2); return; }
+        // The game's own listener would keep injecting while the user holds still; drop it for the
+        // duration of the pass and put it back afterwards.
+        unregisterGyroSensor();
+        GyroCalibrator.calibrate(this, result -> {
+            int code;
+            if (result instanceof GyroCalibrator.Result.Success) { reloadGyroBias(); code = 0; }
+            else if (result == GyroCalibrator.Result.Moved.INSTANCE) code = 1;
+            else code = 2;
+            registerGyroSensor();
+            onDone.accept(code);
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    public void ctlClearGyroCalibration() {
+        GyroCalibrator.clearBias(this);
+        if (winHandler != null) winHandler.setGyroBias(0.0f, 0.0f);
+    }
+
+    public void ctlSetVibrationMaster(boolean enabled) {
+        if (winHandler != null) winHandler.setVibrationMasterEnabled(enabled);
+    }
+
+    public void ctlSetVibrationMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setVibrationTuning(mode, winHandler.getVibrationIntensity());
+        persistControllerExtra("vibrationMode", String.valueOf(winHandler.getVibrationMode()));
+    }
+
+    public void ctlSetVibrationIntensity(int percent, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setVibrationTuning(winHandler.getVibrationMode(), percent);
+        if (persist) persistControllerExtra("vibrationIntensity", String.valueOf(winHandler.getVibrationIntensity()));
+    }
+
+    public void ctlSetRumbleMotors(int motors) {
+        if (winHandler == null) return;
+        winHandler.setRumbleMotors(motors);
+        persistControllerExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, String.valueOf(winHandler.getRumbleMotors()));
+    }
+
+    public void ctlSetPlayerSlot(String descriptor, int desiredSlot) {
+        if (winHandler == null) return;
+        winHandler.setDeviceSlotAssignment(descriptor, desiredSlot);
+        persistControllerSlotOverrides();
+        updateAutoHideForControllers();
+    }
+
+    public int ctlOnScreenControllerMode() { return resolvedOnScreenControllerMode(); }
+    public boolean ctlAutoHideControlsOnPad() { return resolvedAutoHideControlsOnPad(); }
+
+    public void ctlSetOnScreenControllerMode(int mode) {
+        if (winHandler == null) return;
+        persistControllerExtra("onScreenControllerMode", String.valueOf(mode));
+        winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad() ? Container.ON_SCREEN_MODE_YIELD : mode);
+    }
+
+    public void ctlSetAutoHideControlsOnPad(boolean enabled) {
+        if (winHandler == null) return;
+        persistControllerExtra("autoHideControlsOnPad", enabled ? "1" : "0");
+        winHandler.setOnScreenControllerMode(enabled ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+        updateAutoHideForControllers();
+    }
+
+    public void ctlResetInput() {
+        if (winHandler == null) return;
+        winHandler.resetInputPipeline();
+        updateAutoHideForControllers();
+    }
+
+    public int ctlMenuButtonKeyCode() { return menuButtonKeyCode(); }
+
+    public void ctlSetMenuButtonKeyCode(int keyCode) {
+        if (preferences != null) preferences.edit().putInt(PREF_MENU_BUTTON, keyCode).apply();
+    }
+
+    public void ctlOpenControllerTest() {
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        showControllerTestDialog();
+    }
+
     // ---- Player slots (ported from Bannerlator) ----
 
     private String resolvedControllerSlotOverridesJson() {
