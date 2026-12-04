@@ -14,3 +14,6 @@ app/src/main/assets/proton-9.0-x86_64.txz
 
 **/target/
 .kotlin/
+
+# Built by CI (app/src/main/cpp/bannerin/xinput/build.sh), never committed
+app/src/main/assets/bannerin-xinput/
