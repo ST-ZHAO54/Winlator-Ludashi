@@ -194,6 +194,25 @@ public class WinHandler {
     private volatile float gyroDeadzone = GYRO_DEADZONE_DEFAULT;
     private volatile float gyroSensitivity = GYRO_SENSITIVITY_DEFAULT;
     private volatile float gyroSmoothing = GYRO_SMOOTHING_DEFAULT;
+    // Time step of the current gyro sample relative to the 50 Hz rate the tuning was made at. The
+    // sensor now runs faster for lower latency, so the low-pass and mouse gain scale by this to keep
+    // the same feel at any sample rate. Main thread only.
+    private static final float GYRO_REFERENCE_DT = 0.02f;
+    private long lastGyroSampleNs = 0;
+    private float gyroStep = 1.0f;
+
+    private void beginGyroSample() {
+        long now = System.nanoTime();
+        float dt = lastGyroSampleNs == 0 ? GYRO_REFERENCE_DT : (now - lastGyroSampleNs) / 1e9f;
+        lastGyroSampleNs = now;
+        gyroStep = clamp(dt, 0.001f, 0.05f) / GYRO_REFERENCE_DT;
+    }
+
+    /** The per-sample low-pass factor equivalent to gyroSmoothing at the reference rate. */
+    private float gyroSmoothingForStep() {
+        float smoothing = gyroSmoothing;
+        return smoothing <= 0.0f ? 0.0f : (float) Math.pow(smoothing, gyroStep);
+    }
     private volatile boolean gyroInvertX = false;
     private volatile boolean gyroInvertY = false;
     private volatile int gyroActivator = GYRO_ACTIVATOR_DEFAULT;
@@ -1027,6 +1046,7 @@ public class WinHandler {
             resetGyroRuntimeState();
             return;
         }
+        beginGyroSample();
 
         // Calibration bias first, and deliberately so: BEFORE the deadzone (otherwise the deadzone has
         // to exceed the bias just to hold still, which is what makes fine aim mushy), BEFORE invert
@@ -1066,7 +1086,7 @@ public class WinHandler {
         rawGyroX *= gyroSensitivity;
         rawGyroY *= gyroSensitivity;
 
-        final float smoothing = gyroSmoothing;
+        final float smoothing = gyroSmoothingForStep();
         smoothedGyroX = (smoothedGyroX * smoothing) + (rawGyroX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (rawGyroY * (1.0f - smoothing));
 
@@ -1097,6 +1117,7 @@ public class WinHandler {
      * deflection. Same thread and the same allocation-free rules as updateGyroData.
      */
     public void updateGyroOrientation(float yaw, float pitch) {
+        beginGyroSample();
         if (!gyroConfigApplied || !gyroEnabled) {
             resetGyroRuntimeState();
             return;
@@ -1152,7 +1173,7 @@ public class WinHandler {
         deltaX *= gyroSensitivity * GYRO_ORIENTATION_STICK_GAIN;
         deltaY *= gyroSensitivity * GYRO_ORIENTATION_STICK_GAIN;
 
-        final float smoothing = gyroSmoothing;
+        final float smoothing = gyroSmoothingForStep();
         smoothedGyroX = (smoothedGyroX * smoothing) + (deltaX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (deltaY * (1.0f - smoothing));
 
@@ -1314,12 +1335,12 @@ public class WinHandler {
             return;
         }
 
-        final float smoothing = gyroSmoothing;
+        final float smoothing = gyroSmoothingForStep();
         smoothedGyroX = (smoothedGyroX * smoothing) + (rawGyroX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (rawGyroY * (1.0f - smoothing));
 
-        accumulatedGyroMouseX += smoothedGyroX * gyroSensitivity * GYRO_MOUSE_SCALE;
-        accumulatedGyroMouseY += smoothedGyroY * gyroSensitivity * GYRO_MOUSE_SCALE;
+        accumulatedGyroMouseX += smoothedGyroX * gyroSensitivity * GYRO_MOUSE_SCALE * gyroStep;
+        accumulatedGyroMouseY += smoothedGyroY * gyroSensitivity * GYRO_MOUSE_SCALE * gyroStep;
 
         int dx = (int) accumulatedGyroMouseX;
         int dy = (int) accumulatedGyroMouseY;
@@ -1380,6 +1401,7 @@ public class WinHandler {
         gyroToggleLatched = false;
         gyroActivatorWasPressed = false;
         gyroOrientationCalibrated = false;
+        lastGyroSampleNs = 0;
     }
 
     /**

@@ -1239,6 +1239,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     // Idempotent; a no-op without a sensor or while the gyro is switched off (no battery drain).
     // Rate mode registers the gyroscope, orientation mode the rotation vector. The early-out compares
     // the sensor TYPE so a mid-session mode change actually swaps the sensor.
+    private static final int GYRO_SAMPLING_PERIOD_US = 5000;
+
     private void registerGyroSensor() {
         if (sensorManager == null || winHandler == null) return;
         if (!winHandler.isGyroEnabled()) {
@@ -1251,7 +1253,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (sensor == null) return;
         if (gyroListenerRegistered && registeredGyroSensorType == sensor.getType()) return;
         if (gyroListenerRegistered) sensorManager.unregisterListener(gyroListener);
-        sensorManager.registerListener(gyroListener, sensor, SensorManager.SENSOR_DELAY_GAME);
+        // 200 Hz (5 ms) instead of SENSOR_DELAY_GAME's ~50 Hz: up to 15 ms less aim latency. WinHandler
+        // scales its filtering by the real sample interval, so the feel does not change.
+        sensorManager.registerListener(gyroListener, sensor, GYRO_SAMPLING_PERIOD_US);
         gyroListenerRegistered = true;
         registeredGyroSensorType = sensor.getType();
         winHandler.resetGyroRuntimeState();
@@ -1900,6 +1904,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) requestUnbufferedControllerInput();
 
         if (hasFocus && cursorLock) {
             touchpadView.requestPointerCapture();
@@ -4188,6 +4193,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (code == KeyEvent.KEYCODE_HOME) return ExternalController.isControllerKeyEvent(event);
         return code == KeyEvent.KEYCODE_BACK && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0
                 && ExternalController.isControllerKeyEvent(event);
+    }
+
+    // Android batches joystick motion and hands it over once per display frame. Games want each stick
+    // sample as soon as it arrives, so ask for unbatched delivery (Android 11+): up to a frame less
+    // latency on analog input. Buttons are key events and were never batched.
+    private void requestUnbufferedControllerInput() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        try {
+            View decor = getWindow().getDecorView();
+            decor.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+            if (xServerView != null) xServerView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "Unbuffered controller dispatch unavailable", t);
+        }
     }
 
     // ---- Menu button + controller test (ported from Bannerlator) ----
