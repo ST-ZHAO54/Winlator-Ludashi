@@ -95,7 +95,6 @@ public class ShortcutsFragment extends Fragment {
     private static final int MENU_HORIZONTAL_MODE = 7;
     private static final int MENU_GROUP_LOCK = 8;
     private static final int MENU_GROUP_ORIENTATION_MODE = 9;
-    private static final int MENU_HOME_STYLE = 11;
     private static final String STEAMGRID_BASE_URL = "https://www.steamgriddb.com/api/v2/";
     private static String STEAMGRID_API_KEY = "0324c52513634547a7b32d6d323635d0";
     private static final ExecutorService LIBRARY_LOADER = Executors.newSingleThreadExecutor();
@@ -213,11 +212,6 @@ public class ShortcutsFragment extends Fragment {
         } else {
             isGridView = preferences.getBoolean("shortcuts_grid_view", false);
         }
-        // The cover grid became the default; switch everyone to it once, the list stays one tap away.
-        if (!preferences.getBoolean("library_grid_default_v2", false)) {
-            isGridView = true;
-            preferences.edit().putBoolean("shortcuts_grid_view", true).putBoolean("library_grid_default_v2", true).apply();
-        }
 
         LibraryComposeBinding binding = LibraryComposeHost.create(
                 requireContext(),
@@ -298,7 +292,6 @@ public class ShortcutsFragment extends Fragment {
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
         moreMenu.add(0, MENU_IMPORT_SHORTCUT, 0, com.winlator.cmod.ui.UiStrings.get(R.string.ui_preset_import_shortcut));
-        moreMenu.add(0, MENU_HOME_STYLE, 0, com.winlator.cmod.ui.UiStrings.get(R.string.home_style_title));
         moreMenu.add(MENU_GROUP_LOCK, MENU_LOCK_ORIENTATION, 1, com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_lock_screen_orientation))
                 .setCheckable(true)
                 .setChecked(activity.isOrientationLocked());
@@ -316,10 +309,6 @@ public class ShortcutsFragment extends Fragment {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_IMPORT_SHORTCUT) {
             shortcutImportLauncher.launch("*/*");
-            return true;
-        }
-        if (item.getItemId() == MENU_HOME_STYLE) {
-            if (libraryController != null) libraryController.showHomeStylePicker();
             return true;
         }
         if (item.getItemId() == MENU_VIEW_MODE) {

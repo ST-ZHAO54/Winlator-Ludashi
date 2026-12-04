@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -148,7 +147,34 @@ internal fun LibraryRoot(
         }
     }
 
-    LibraryAddGamesSheet(showAddGames, activity)
+    var showAndroidPicker by remember { mutableStateOf(false) }
+    if (showAndroidPicker) AndroidGamePickerDialog(onDismiss = { showAndroidPicker = false })
+    if (showAddGames.value) {
+        ModalBottomSheet(
+            onDismissRequest = { showAddGames.value = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = null
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LibraryAddGamesChoice(uiStr(R.string.library_add_stores), Icons.Outlined.Storefront) {
+                    showAddGames.value = false
+                    activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
+                }
+                LibraryAddGamesChoice(uiStr(R.string.library_add_file_manager), Icons.Outlined.FolderOpen) {
+                    showAddGames.value = false
+                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
+                }
+                LibraryAddGamesChoice(uiStr(R.string.android_games_add), Icons.Outlined.PhoneAndroid) {
+                    showAddGames.value = false
+                    showAndroidPicker = true
+                }
+            }
+        }
+    }
 
     if (landscape && visible.isNotEmpty() && !grid) {
         var menu by remember { mutableStateOf<LibraryItem?>(null) }
@@ -256,8 +282,6 @@ private fun LibraryLandscapeHeader(
         LibraryTopIcon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, false) {
             onGridViewChanged(!grid)
         }
-        val pickHomeStyle = LocalHomeStylePicker.current
-        LibraryTopIcon(Icons.Outlined.ViewCarousel, false, pickHomeStyle)
         LibraryTopIcon(Icons.Outlined.Add, false, onAddGames)
         LibraryTopIcon(Icons.Outlined.Home, true) {}
         LibraryTopIcon(Icons.Outlined.Dns, false) { activity?.navigateToMainDestination(R.id.main_menu_containers) }
@@ -665,40 +689,6 @@ private fun LibraryActionTileCompat(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-/** The "+" sheet: stores, the file manager, and Android games and apps. Shared by every home style. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun LibraryAddGamesSheet(showAddGames: MutableState<Boolean>, activity: MainActivity?) {
-    var showAndroidPicker by remember { mutableStateOf(false) }
-    if (showAndroidPicker) AndroidGamePickerDialog(onDismiss = { showAndroidPicker = false })
-    if (showAddGames.value) {
-        ModalBottomSheet(
-            onDismissRequest = { showAddGames.value = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = null
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                LibraryAddGamesChoice(uiStr(R.string.library_add_stores), Icons.Outlined.Storefront) {
-                    showAddGames.value = false
-                    activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
-                }
-                LibraryAddGamesChoice(uiStr(R.string.library_add_file_manager), Icons.Outlined.FolderOpen) {
-                    showAddGames.value = false
-                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
-                }
-                LibraryAddGamesChoice(uiStr(R.string.android_games_add), Icons.Outlined.PhoneAndroid) {
-                    showAddGames.value = false
-                    showAndroidPicker = true
-                }
-            }
         }
     }
 }
