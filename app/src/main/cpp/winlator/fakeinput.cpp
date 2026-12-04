@@ -258,10 +258,50 @@ EXPORT int stat(const char *pathname, struct stat *statbuf) {
 
 	int ret = my_stat(pathname, statbuf);
     
-    if (event && event_number >= 0) {
+    if (ret == 0 && event && event_number >= 0) {
+		// The nodes are plain files here; report a character device like a real evdev node so
+		// SDL's hot-plug scan accepts a node created after launch.
+		statbuf->st_mode = (statbuf->st_mode & ~S_IFMT) | S_IFCHR;
 		statbuf->st_rdev = makedev(1, event_number);
 	}
+	if (event) free((void*)pathname);
 
+	return ret;
+}
+
+static int (*my_access)(const char *, int) = nullptr;
+static int (*my_faccessat)(int, const char *, int, int) = nullptr;
+
+// Redirects /dev/input and /dev/input/eventN for access()/faccessat(): SDL checks a node is readable
+// before opening it on a hot-plug event (ported from Bannerlator).
+static const char *redirect_input_path(const char *pathname, char **owned) {
+	*owned = nullptr;
+	if (!pathname) return pathname;
+	if (strstr(pathname, "/dev/input/event")) {
+		*owned = from_real_to_fake_path(pathname);
+		return *owned;
+	}
+	if (!strcmp(pathname, "/dev/input")) return hook_dir;
+	return pathname;
+}
+
+EXPORT int access(const char *pathname, int mode) {
+	if (!my_access)
+		*(void **)&my_access = dlsym(RTLD_NEXT, "access");
+	char *owned;
+	const char *path = redirect_input_path(pathname, &owned);
+	int ret = my_access(path, mode);
+	free(owned);
+	return ret;
+}
+
+EXPORT int faccessat(int dirfd, const char *pathname, int mode, int flags) {
+	if (!my_faccessat)
+		*(void **)&my_faccessat = dlsym(RTLD_NEXT, "faccessat");
+	char *owned;
+	const char *path = redirect_input_path(pathname, &owned);
+	int ret = my_faccessat(dirfd, path, mode, flags);
+	free(owned);
 	return ret;
 }
 
@@ -272,7 +312,8 @@ EXPORT int fstat(int fd, struct stat *buf) {
     int ret = my_fstat(fd, buf);
 
     auto controller = controller_event(fd);
-    if (controller != nullptr) {
+    if (ret == 0 && controller != nullptr) {
+        buf->st_mode = (buf->st_mode & ~S_IFMT) | S_IFCHR;
         buf->st_rdev = makedev(1, get_event_number(controller->c_str()));
     }
 

@@ -547,16 +547,16 @@ public class Container {
 
     // On-screen-controls vs physical-pad priority, per-container. Mirrors the WinHandler.ON_SCREEN_MODE_*
     // constants (duplicated here for the same reason VIBRATION_MODE_* is — the editor VM shouldn't import
-    // winhandler). KEEP (default) = the historical behavior: the on-screen pad keeps whatever slot it
+    // winhandler). KEEP = the historical behavior: the on-screen pad keeps whatever slot it
     // holds, so a pad hot-plugged mid-game lands on the next free player. YIELD = a pad connecting while
     // the on-screen pad holds Player 1 promotes to Player 1 (on-screen steps up to the next free slot).
-    // SHARE = that pad co-occupies the on-screen pad's slot (both drive that player, merged). Default is
-    // KEEP so existing containers behave exactly as before. Resolved (shortcut-override-else-container)
+    // SHARE (default) = that pad co-occupies the on-screen pad's slot (both drive that player, merged), so
+    // a controller connected mid-game drives Player 1 at once. Resolved (shortcut-override-else-container)
     // and pushed to WinHandler at launch (XServerDisplayActivity.setupUI).
     public static final int ON_SCREEN_MODE_KEEP = 0;
     public static final int ON_SCREEN_MODE_YIELD = 1;
     public static final int ON_SCREEN_MODE_SHARE = 2;
-    public static final int ON_SCREEN_MODE_DEFAULT = ON_SCREEN_MODE_KEEP;
+    public static final int ON_SCREEN_MODE_DEFAULT = ON_SCREEN_MODE_SHARE;
 
     public int getOnScreenControllerMode() {
         try {

@@ -2014,7 +2014,8 @@ public class WinHandler {
 
     /** Unplugs a slot the on-screen pad left, unless something claims it within the debounce. */
     private void scheduleSlotUnplug(final int slot) {
-        if (slot < 0 || slot >= MAX_CONTROLLERS)
+        // Player 1's node is never unplugged mid-session (see releaseSlot).
+        if (slot <= 0 || slot >= MAX_CONTROLLERS)
             return;
         cancelSlotUnplug(slot);
         final FakeInputWriter writer = writers[slot];
@@ -2126,10 +2127,15 @@ public class WinHandler {
                     // OSC_RELEASE_DEBOUNCE_MS it is unplugged and its node removed (no phantom pad).
                     writers[slot].reset();
                     scheduleSlotUnplug(slot);
+                } else if (slot == 0) {
+                    // Player 1's node stays for the whole session (the launcher creates event0 before
+                    // Wine boots, so games enumerate it at startup). Neutralise it instead of unplugging,
+                    // so a controller connected later writes into the device the game already has.
+                    writers[slot].reset();
                 } else {
                     // Physical disconnect: destroy() so every reader of the slot sees a REAL
-                    // removal (the core hot-plug fix). A fresh writer is created on reconnect,
-                    // and the guest's fresh open gets the new device.
+                    // removal. A fresh writer is created on reconnect, and the guest's fresh open
+                    // gets the new device.
                     writers[slot].destroy();
                     writers[slot] = null;
                 }
