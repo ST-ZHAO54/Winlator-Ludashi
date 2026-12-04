@@ -24,5 +24,5 @@
     <string name="pad_status">Connection status</string>
     <string name="pad_status_no_native">The controller library (libbannerin.so) did not load: no controller can reach the game.</string>
     <string name="pad_status_no_slots">No controller slot is prepared yet: the game cannot see a controller.</string>
-    <string name="pad_status_slot">P%1$d: app sent %2$d · game opened %3$d · events read %4$d</string>
+    <string name="pad_status_slot">sent %1$d · opened %2$d · read %3$d</string>
 </resources>

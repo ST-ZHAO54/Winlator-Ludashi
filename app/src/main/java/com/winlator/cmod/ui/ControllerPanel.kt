@@ -2,8 +2,13 @@ package com.winlator.cmod.ui
 
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
@@ -66,13 +71,41 @@ internal fun ControllerPanel(activity: XServerDisplayActivity) {
         stringResource(R.string.controller_buttons_tab),
         stringResource(R.string.pad_tab),
     )
-    TabStrip(tabs, tab) { tab = it }
-    when (tab) {
-        0 -> PlayersTab(activity, winHandler)
-        1 -> GyroTab(activity, winHandler)
-        2 -> VibrationTab(activity, winHandler)
-        3 -> ButtonsTab(activity)
-        else -> PadTab(activity)
+    CompactPanelScope {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TabStrip(tabs, tab) { tab = it }
+            when (tab) {
+                0 -> PlayersTab(activity, winHandler)
+                1 -> GyroTab(activity, winHandler)
+                2 -> VibrationTab(activity, winHandler)
+                3 -> ButtonsTab(activity)
+                else -> PadTab(activity)
+            }
+        }
+    }
+}
+
+/**
+ * The sidebar panel is narrow: a large system font size made every label wrap or get cut. Inside
+ * the panel the font scale is capped at 1.0 and the text styles are one step smaller, so the
+ * controls keep their shape at any system setting.
+ */
+@Composable
+private fun CompactPanelScope(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val t = MaterialTheme.typography
+    val compact = t.copy(
+        titleMedium = t.titleSmall,
+        bodyLarge = t.bodyMedium,
+        bodyMedium = t.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        bodySmall = t.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+        labelLarge = t.labelMedium.copy(fontSize = 13.sp),
+        labelMedium = t.labelMedium.copy(fontSize = 12.sp),
+    )
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1f))) {
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme, shapes = MaterialTheme.shapes, typography = compact) {
+            content()
+        }
     }
 }
 
@@ -435,8 +468,12 @@ private fun PadStatusCard() {
                 color = MaterialTheme.colorScheme.error)
         } else {
             rows.forEach { r ->
-                Text(stringResource(R.string.pad_status_slot, r[0], r[1], r[2], r[3]),
-                    style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("P${r[0]}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (r[2] > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.pad_status_slot, r[1], r[2], r[3]),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -468,11 +505,15 @@ private fun padStatusRows(): List<LongArray> {
  */
 @Composable
 private fun TabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    val state = rememberLazyListState()
+    // Keep the selected tab fully visible, with its left neighbour peeking in when there is one.
+    LaunchedEffect(selected) { state.animateScrollToItem((selected - 1).coerceAtLeast(0)) }
+    LazyRow(
+        Modifier.fillMaxWidth(),
+        state = state,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        labels.forEachIndexed { i, label ->
+        itemsIndexed(labels) { i, label ->
             val on = selected == i
             Surface(
                 onClick = { if (!on) onSelect(i) },
@@ -480,13 +521,13 @@ private fun TabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Uni
                 color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 contentColor = if (on) MaterialTheme.colorScheme.onSecondaryContainer
                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                border = if (on) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = if (on) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Text(
                     label,
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -498,7 +539,7 @@ private fun TabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Uni
 @Composable
 private fun Card(content: @Composable () -> Unit) {
     Surface(shape = WinZShapes.Medium, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             content()
         }
     }
