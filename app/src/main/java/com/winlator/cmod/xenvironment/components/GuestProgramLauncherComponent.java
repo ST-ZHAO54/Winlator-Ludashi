@@ -71,6 +71,16 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     public Container getContainer() { return this.container; }
     public void setContainer(Container container) { this.container = container; }
 
+    // Direct XInput's control-block values for this launch (BannerinXInput.launchControlMode), set by
+    // the activity before start; 0/0 = no Direct XInput (the DLLs read "unset").
+    private int bannerinXInputMode = 0;
+    private int bannerinXInputFlags = 0;
+
+    public void setBannerinLaunchControl(int xinputMode, int xinputFlags) {
+        this.bannerinXInputMode = xinputMode;
+        this.bannerinXInputFlags = xinputFlags;
+    }
+
     private ContentProfile resolveInstalledRuntimeProfile(ContentProfile.ContentType type, String version) {
         ContentProfile exact = contentsManager.getProfileByEntryName(type + "-" + version);
         if (exact != null && exact.remoteUrl == null) return exact;
@@ -477,6 +487,47 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
         execEnvVars.put("FAKE_EVDEV_DIR", devInputDir.getAbsolutePath());
         execEnvVars.put("FAKE_EVDEV_VIBRATION", "1");
+
+        // BANNERIN controller transport (ported from Bannerlator, GPL-3.0).
+        // Controller identity (core.ControllerIdentity): FAKE_EVDEV_IDENTITY for the evdev layer, plus
+        // the SDL hints, hidraw opt-out and SDL mapping that identity needs. Generic adds nothing. Put
+        // here, ahead of the container's and the game's own env vars merged below, so an explicit value
+        // there still wins; the hidraw and SDL mapping lists are combined with an explicit value.
+        String padIdentity = com.winlator.cmod.core.ControllerIdentity.effective(container, shortcut);
+        java.util.Map<String, String> identityEnv = com.winlator.cmod.core.ControllerIdentity.launchEnv(padIdentity);
+        for (java.util.Map.Entry<String, String> entry : identityEnv.entrySet()) {
+            String name = entry.getKey();
+            if (this.envVars != null && this.envVars.has(name)
+                    && com.winlator.cmod.core.ControllerIdentity.isMergedEnv(name)) {
+                this.envVars.put(name, com.winlator.cmod.core.ControllerIdentity.mergeEnv(
+                        name, entry.getValue(), this.envVars.get(name)));
+            } else {
+                execEnvVars.put(name, entry.getValue());
+            }
+        }
+
+        // Controller input reaches the guest through BANNERIN: one fixed-size state file per slot
+        // (see BannerinWriter). Prepare all 4 and hand the native reader their paths, so an open()
+        // of /dev/input/eventN attaches to the matching slot. The slot state is process-wide and
+        // shared with the WinHandler writers created later in this same process.
+        String padPaths = com.winlator.cmod.inputcontrols.BannerinWriter.getRingEnv(devInputDir);
+        if (padPaths != null && !padPaths.isEmpty()) {
+            execEnvVars.put("FAKE_EVDEV_MEMFD_PATHS", padPaths);
+        } else {
+            Log.e("GuestLauncher", "BANNERIN: no controller slot could be prepared; controllers will not reach the game");
+        }
+        // BANNERIN control block, written before the guest starts: every slot's identity, the session
+        // settings (stick pacing and Direct XInput) and DirectInput vibration.
+        com.winlator.cmod.core.BannerinSessionControl.writeSlotIdentities(padIdentity);
+        com.winlator.cmod.core.BannerinSessionControl.writeSessionControl(
+                com.winlator.cmod.core.StickPacing.forGame(container, shortcut),
+                bannerinXInputMode, bannerinXInputFlags,
+                com.winlator.cmod.core.StickPacing.envOverrides(container, shortcut));
+        com.winlator.cmod.core.BannerinSessionControl.writeFfMode(
+                com.winlator.cmod.core.DInputVibration.forGame(container, shortcut));
+        Log.i("GuestLauncher", "Controller identity: " + com.winlator.cmod.core.ControllerIdentity.describe(padIdentity)
+                + " (from " + com.winlator.cmod.core.ControllerIdentity.source(container, shortcut) + ")"
+                + ", DirectInput vibration " + (com.winlator.cmod.core.DInputVibration.effective(container, shortcut) ? "on" : "off"));
 
         Log.d("GuestLauncher", "Final LD_PRELOAD: " + ld_preload);
         execEnvVars.put("LD_PRELOAD", ld_preload);

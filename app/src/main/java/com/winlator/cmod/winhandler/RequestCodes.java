@@ -15,4 +15,11 @@ abstract class RequestCodes {
     public static final byte KEYBOARD_EVENT = 11;
     public static final byte BRING_TO_FRONT = 12;
     public static final byte CURSOR_POS_FEEDBACK = 13;
-}
+    /** BANNERIN rumble (ported from Bannerlator): "BXR1", slot u8, low/high-frequency motor u16 LE
+     *  (raw XInput 0..65535), duration ms u16 LE; 12 bytes with the code. Sent by the BANNERIN-XInput
+     *  DLL and by the DirectInput force-feedback engine in libfakeinput.so. */
+    public static final byte XINPUT_RUMBLE = 14;
+    /** BANNERIN-XInput status: "BXS1", requested mode u8, mode now u8, ok u8, control gen u32 LE,
+     *  flags u32 LE, pid u32 LE, build u8; 21 bytes with the code. */
+    public static final byte XINPUT_STATUS = 16;
+}

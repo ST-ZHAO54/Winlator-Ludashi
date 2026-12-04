@@ -59,6 +59,7 @@ internal fun ControllerPanel(activity: XServerDisplayActivity) {
         stringResource(R.string.gyroscope),
         stringResource(R.string.vibration),
         stringResource(R.string.controller_buttons_tab),
+        stringResource(R.string.pad_tab),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         tabs.forEachIndexed { i, label ->
@@ -74,7 +75,8 @@ internal fun ControllerPanel(activity: XServerDisplayActivity) {
         0 -> PlayersTab(activity, winHandler)
         1 -> GyroTab(activity, winHandler)
         2 -> VibrationTab(activity, winHandler)
-        else -> ButtonsTab(activity)
+        3 -> ButtonsTab(activity)
+        else -> PadTab(activity)
     }
 }
 
@@ -315,6 +317,95 @@ private fun ButtonsTab(activity: XServerDisplayActivity) {
         Spacer(Modifier.height(6.dp))
         OutlinedButton({ activity.ctlOpenControllerTest() }, Modifier.fillMaxWidth(), shape = WinZShapes.Small) {
             Text(stringResource(R.string.controller_test))
+        }
+    }
+}
+
+// ---- Pad (BANNERIN transport, ported from Bannerlator) ----
+
+@Composable
+private fun PadTab(activity: XServerDisplayActivity) {
+    val fromEnv = stringResource(R.string.pad_from_env)
+
+    Card {
+        Label(stringResource(R.string.pad_identity))
+        val choices = remember { activity.ctlControllerIdentityChoices() }
+        var identity by remember { mutableStateOf(activity.ctlControllerIdentity()) }
+        val identityLocked = remember { activity.ctlControllerIdentityFromEnv() }
+        val sel = choices.indexOfFirst { it.value == identity }.coerceAtLeast(0)
+        if (identityLocked) {
+            Text(choices.getOrNull(sel)?.label ?: identity, style = MaterialTheme.typography.bodyMedium)
+            Hint(fromEnv)
+        } else {
+            Dropdown(choices.map { it.label }, sel) { i ->
+                activity.ctlSetControllerIdentity(choices[i].value)
+                identity = activity.ctlControllerIdentity()
+            }
+        }
+        Hint(stringResource(R.string.pad_identity_hint))
+    }
+
+    Card {
+        var dinput by remember { mutableStateOf(activity.ctlDInputVibration()) }
+        val dinputLocked = remember { activity.ctlDInputVibrationFromEnv() }
+        SwitchRow(stringResource(R.string.pad_dinput_vibration), dinput, enabled = !dinputLocked) {
+            activity.ctlSetDInputVibration(it)
+            dinput = activity.ctlDInputVibration()
+        }
+        Hint(if (dinputLocked) fromEnv else stringResource(R.string.pad_dinput_vibration_hint))
+    }
+
+    Card {
+        Label(stringResource(R.string.pad_stick_updates))
+        var pacing by remember { mutableStateOf(activity.ctlStickPacing()) }
+        val pacingLocked = remember { activity.ctlStickPacingFromEnv() }
+        val modeIndex = when (pacing.mode) {
+            com.winlator.cmod.core.StickPacing.MODE_FIXED -> 1
+            com.winlator.cmod.core.StickPacing.MODE_OFF -> 2
+            else -> 0
+        }
+        ChipRow(stringArrayResource(R.array.pad_stick_mode_entries).toList(), modeIndex, enabled = !pacingLocked) { i ->
+            val next = when (i) {
+                1 -> com.winlator.cmod.core.StickPacing(com.winlator.cmod.core.StickPacing.MODE_FIXED,
+                    com.winlator.cmod.core.StickPacing.FIXED_DEFAULT)
+                2 -> com.winlator.cmod.core.StickPacing(com.winlator.cmod.core.StickPacing.MODE_OFF, 0)
+                else -> com.winlator.cmod.core.StickPacing.DEFAULT
+            }
+            activity.ctlSetStickPacing(next)
+            pacing = activity.ctlStickPacing()
+        }
+        if (pacing.mode != com.winlator.cmod.core.StickPacing.MODE_OFF) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({
+                    activity.ctlSetStickPacing(pacing.step(-1)); pacing = activity.ctlStickPacing()
+                }, enabled = !pacingLocked, shape = WinZShapes.Small) { Text("\u2212") }
+                Text(
+                    if (pacing.mode == com.winlator.cmod.core.StickPacing.MODE_FIXED)
+                        stringResource(R.string.pad_stick_rate_fixed, pacing.hz)
+                    else stringResource(R.string.pad_stick_rate_auto, pacing.hz),
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton({
+                    activity.ctlSetStickPacing(pacing.step(1)); pacing = activity.ctlStickPacing()
+                }, enabled = !pacingLocked, shape = WinZShapes.Small) { Text("+") }
+            }
+        }
+        Hint(if (pacingLocked) fromEnv else stringResource(R.string.pad_stick_updates_hint))
+    }
+
+    Card {
+        val available = remember { activity.ctlDirectXInputAvailable() }
+        var direct by remember { mutableStateOf(activity.ctlDirectXInput()) }
+        SwitchRow(stringResource(R.string.pad_direct_xinput), direct, enabled = available) {
+            activity.ctlSetDirectXInput(it)
+            direct = activity.ctlDirectXInput()
+        }
+        if (!available) {
+            Hint(stringResource(R.string.pad_direct_xinput_missing))
+        } else {
+            Hint(stringResource(if (activity.ctlDirectXInputActive()) R.string.pad_direct_xinput_active
+                                else R.string.pad_direct_xinput_inactive))
+            Hint(stringResource(R.string.pad_direct_xinput_hint))
         }
     }
 }

@@ -13,7 +13,7 @@ import com.winlator.cmod.core.RumbleMotors;
 import com.winlator.cmod.core.StringUtils;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
-import com.winlator.cmod.inputcontrols.FakeInputWriter;
+import com.winlator.cmod.inputcontrols.BannerinWriter;
 import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.xserver.XServer;
@@ -73,7 +73,7 @@ public class WinHandler {
 
     private static final int MAX_CONTROLLERS = 4;
     private static final int OSC_DEVICE_ID = -1;
-    private FakeInputWriter[] writers = new FakeInputWriter[MAX_CONTROLLERS];
+    private BannerinWriter[] writers = new BannerinWriter[MAX_CONTROLLERS];
     private final Map<Integer, Integer> deviceToSlot = new java.util.concurrent.ConcurrentHashMap<>();
     private Set<Integer> usedSlots = new HashSet<>();
     // Descriptor-keyed slot identity for PHYSICAL controllers (ported from Bannerlator). The Android
@@ -528,6 +528,8 @@ public class WinHandler {
     public void stop() {
         running = false;
         closeFakeInputWriter();
+        // Session end: retire the BANNERIN slot files. Readers still attached show a neutral pad.
+        BannerinWriter.releaseAllRingSlots();
 
         if (socket != null) {
             socket.close();
@@ -994,6 +996,35 @@ public class WinHandler {
                 xServer.pointer.setX(x);
                 xServer.pointer.setY(y);
                 activity.getXServerView().onPointerMove(x, y);
+                break;
+            }
+            case RequestCodes.XINPUT_RUMBLE: {
+                // BANNERIN rumble (ported from Bannerlator): the Direct XInput DLL's XInputSetState and
+                // the DirectInput force-feedback engine in libfakeinput.so both send it, one slot each,
+                // through the same gates and per-slot dispatch as every other rumble.
+                if (receivePacket.getLength() < 12) break;
+                if (receiveData.get() != 'B' || receiveData.get() != 'X' || receiveData.get() != 'R'
+                        || receiveData.get() != '1') break;
+                int slot = receiveData.get() & 0xFF;
+                int strong = receiveData.getShort() & 0xFFFF;
+                int weak = receiveData.getShort() & 0xFFFF;
+                int durationMs = receiveData.getShort() & 0xFFFF;
+                triggerVibration(strong, weak, durationMs, slot);
+                break;
+            }
+            case RequestCodes.XINPUT_STATUS: {
+                // Direct XInput applied a control-block change (Direct / forward / hidden) in a process.
+                if (receivePacket.getLength() < 21) break;
+                if (receiveData.get() != 'B' || receiveData.get() != 'X' || receiveData.get() != 'S'
+                        || receiveData.get() != '1') break;
+                int requested = receiveData.get() & 0xFF;
+                int mode = receiveData.get() & 0xFF;
+                boolean ok = receiveData.get() != 0;
+                int gen = receiveData.getInt();
+                int flags = receiveData.getInt();
+                int pid = receiveData.getInt();
+                Log.i("WinHandler", "Direct XInput in pid " + pid + ": mode " + mode + " (asked " + requested + ")"
+                        + (ok ? "" : " NOT applied") + ", flags " + flags + ", control gen " + gen);
                 break;
             }
             default: {
@@ -2029,7 +2060,7 @@ public class WinHandler {
         // unplugged is reused (its writer reopens on the next publish) instead of flapping.
         cancelSlotUnplug(slot);
         if (writers[slot] == null) {
-            writers[slot] = new FakeInputWriter(fakeInputBasePath, slot);
+            writers[slot] = new BannerinWriter(fakeInputBasePath, slot);
             writers[slot].open();
         }
     }
@@ -2040,7 +2071,7 @@ public class WinHandler {
         if (slot <= 0 || slot >= MAX_CONTROLLERS)
             return;
         cancelSlotUnplug(slot);
-        final FakeInputWriter writer = writers[slot];
+        final BannerinWriter writer = writers[slot];
         if (writer == null)
             return;
         Runnable unplug = new Runnable() {

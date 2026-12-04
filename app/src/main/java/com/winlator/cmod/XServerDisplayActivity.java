@@ -680,6 +680,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     preloaderDialog.closeOnUiThread();
                     winStarted[0] = true;
                 }
+                feedPadFrame(window);
 
                 if (frameRatingWindowId == window.id) {
                     if (classicHud != null) classicHud.update();
@@ -1783,6 +1784,81 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (preferences != null) preferences.edit().putInt(PREF_MENU_BUTTON, keyCode).apply();
     }
 
+    // ---- BANNERIN pad settings (ported from Bannerlator) --------------------------------------------
+    // Identity and DirectInput vibration are read when a pad is opened, so a change reconnects the
+    // pads (the game sees them unplugged and plugged back in). Stick updates apply live. Direct XInput
+    // installs DLLs into the prefix, so it applies from the next launch.
+
+    public String ctlControllerIdentity() {
+        return com.winlator.cmod.core.ControllerIdentity.effective(container, shortcut);
+    }
+
+    public boolean ctlControllerIdentityFromEnv() {
+        String src = com.winlator.cmod.core.ControllerIdentity.source(container, shortcut);
+        return src != null && src.contains("env");
+    }
+
+    public java.util.List<com.winlator.cmod.core.ControllerIdentity.Identity> ctlControllerIdentityChoices() {
+        return com.winlator.cmod.core.ControllerIdentity.wineChoices();
+    }
+
+    public void ctlSetControllerIdentity(String identity) {
+        String v = com.winlator.cmod.core.ControllerIdentity.forWine(identity);
+        persistControllerExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA, v);
+        com.winlator.cmod.core.BannerinSessionControl.writeSlotIdentities(ctlControllerIdentity());
+        ctlResetInput();
+    }
+
+    public boolean ctlDInputVibration() {
+        return com.winlator.cmod.core.DInputVibration.effective(container, shortcut);
+    }
+
+    public boolean ctlDInputVibrationFromEnv() {
+        return com.winlator.cmod.core.DInputVibration.envOverride(container, shortcut) != null;
+    }
+
+    public void ctlSetDInputVibration(boolean on) {
+        persistControllerExtra(com.winlator.cmod.core.DInputVibration.EXTRA, on ? "1" : "0");
+        com.winlator.cmod.core.BannerinSessionControl.writeFfMode(
+                com.winlator.cmod.core.DInputVibration.forGame(container, shortcut));
+        ctlResetInput();
+    }
+
+    public com.winlator.cmod.core.StickPacing ctlStickPacing() {
+        return com.winlator.cmod.core.StickPacing.forGame(container, shortcut);
+    }
+
+    public boolean ctlStickPacingFromEnv() {
+        return com.winlator.cmod.core.StickPacing.envOverrides(container, shortcut);
+    }
+
+    public void ctlSetStickPacing(com.winlator.cmod.core.StickPacing pacing) {
+        persistControllerExtra(com.winlator.cmod.core.StickPacing.EXTRA, pacing.format());
+        com.winlator.cmod.core.BannerinXInput.LaunchControl bx =
+                com.winlator.cmod.core.BannerinXInput.launchControlMode(bxinputSync, false);
+        com.winlator.cmod.core.BannerinSessionControl.writeSessionControl(ctlStickPacing(),
+                bx.xinputMode, bx.xinputFlags, ctlStickPacingFromEnv());
+    }
+
+    public boolean ctlDirectXInput() {
+        return com.winlator.cmod.core.BannerinXInput.effective(container, shortcut);
+    }
+
+    /** Whether this build carries the BANNERIN-XInput DLLs at all. */
+    public boolean ctlDirectXInputAvailable() {
+        return !com.winlator.cmod.core.BannerinXInput.bundledShas(this).isEmpty();
+    }
+
+    /** Whether Direct XInput is running in this session (the DLLs were installed at launch). */
+    public boolean ctlDirectXInputActive() {
+        com.winlator.cmod.core.BannerinXInput.Result sync = bxinputSync;
+        return sync != null && sync.installed && sync.directOn;
+    }
+
+    public void ctlSetDirectXInput(boolean on) {
+        persistControllerExtra(com.winlator.cmod.core.BannerinXInput.EXTRA_KEY, on ? "1" : "0");
+    }
+
     public void ctlOpenControllerTest() {
         if (drawerLayout != null) drawerLayout.closeDrawers();
         showControllerTestDialog();
@@ -2129,6 +2205,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
             containerDataChanged = true;
         }
 
+        // Direct XInput (BANNERIN, ported from Bannerlator): our XInput DLLs into the prefix while the
+        // setting is on, the prefix's own xinput DLLs back when it is off (core.BannerinXInput). Every
+        // launch, idempotent, finishes or undoes an interrupted one; setupXEnvironment adds the
+        // WINEDLLOVERRIDES entry. A game xinput DLL an earlier session moved aside and never put back
+        // (it ended uncleanly) goes back first (core.GameXInputDlls).
+        for (String line : com.winlator.cmod.core.GameXInputDlls.restoreAll(gameXInputManifest()))
+            Log.i("XServerDisplayActivity", "Game xinput DLL: " + line);
+        String bxinputWineRoot = null;
+        try { bxinputWineRoot = imageFs.getWinePath(); } catch (Throwable ignored) {}
+        bxinputSync = com.winlator.cmod.core.BannerinXInput.syncForLaunch(this,
+                new File(imageFs.getRootDir(), ImageFs.WINEPREFIX), container, shortcut,
+                wineInfo != null && wineInfo.isArm64EC(),
+                bxinputWineRoot != null ? new File(bxinputWineRoot) : null);
+
         String desktopTheme = container.getDesktopTheme();
         if (!(desktopTheme + "," + xServer.screenInfo).equals(container.getExtra("desktopTheme"))) {
             WineThemeManager.apply(this, new WineThemeManager.ThemeInfo(desktopTheme), xServer.screenInfo);
@@ -2155,7 +2245,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 exclusiveXInput = extra.equals("1");
         }
 
-        WineUtils.setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput);
+        // Controller identity (BANNERIN): the DirectInput names follow what the pads say they are, and
+        // winebus maps them as gamepads unless the identity is the Classic DirectInput pad.
+        String padIdentity = com.winlator.cmod.core.ControllerIdentity.effective(container, shortcut);
+        WineUtils.setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput, padIdentity);
+        WineUtils.setWinebusOptions(container, com.winlator.cmod.core.ControllerIdentity.mapControllers(padIdentity));
 
         if (shortcut != null)
             startupSelection = shortcut.getExtra("startupSelection", String.valueOf(container.getStartupSelection()));
@@ -2165,6 +2259,102 @@ public class XServerDisplayActivity extends AppCompatActivity {
         containerDataChanged |= WineUtils.applyStartupSelection(container, startupSelection);
         if (containerDataChanged)
             container.saveData();
+    }
+
+    // ---- Direct XInput (BANNERIN, ported from Bannerlator, GPL-3.0) -------------------------------
+    private com.winlator.cmod.core.BannerinXInput.Result bxinputSync;
+
+    /** Direct XInput (core.BannerinXInput; launch thread, after the user's env vars are merged): when
+     *  setupWineSystemFiles put the DLLs in the prefix, WINEDLLOVERRIDES gains
+     *  xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0,xinputuap=n,b (a user's own entry for any of
+     *  them is kept). An XInput DLL the game ships in its own folder would load instead of ours, so that
+     *  name gets Wine's builtin (=b), or, with the per-game "use Direct XInput over the game's own DLL"
+     *  extra, the game's copy is moved aside for the session. */
+    private void applyBannerinXInputEnv(EnvVars envVars) {
+        try {
+            com.winlator.cmod.core.BannerinXInput.Result sync = bxinputSync;
+            if (sync == null) return;
+            if (!sync.on) {
+                if (sync.detail != null) Log.i("XServerDisplayActivity", "Direct XInput (BANNERIN) off: " + sync.detail);
+                return;
+            }
+            StringBuilder line = new StringBuilder("Direct XInput (BANNERIN) on: ")
+                    .append(sync.detail != null ? sync.detail : "dlls not installed");
+            if (sync.installed) {
+                String before = envVars.has("WINEDLLOVERRIDES") ? envVars.get("WINEDLLOVERRIDES") : "";
+                java.util.Map<String, String> userNamed = com.winlator.cmod.core.GameXInputDlls.named(before);
+                java.util.Map<String, File> shipped = com.winlator.cmod.core.GameXInputDlls.findShipped(
+                        gameExeFolders(), com.winlator.cmod.core.BannerinXInput.bundledShas(this));
+                boolean overGame = shortcut != null
+                        && "1".equals(shortcut.getExtra(com.winlator.cmod.core.GameXInputDlls.EXTRA_OVER_GAME));
+                java.util.Set<String> builtin = new java.util.LinkedHashSet<>();
+                java.util.List<String> notes = new ArrayList<>();
+                for (java.util.Map.Entry<String, File> e : shipped.entrySet()) {
+                    String dll = e.getKey();
+                    if (userNamed.containsKey(dll)) {
+                        notes.add("the game ships " + e.getValue().getName() + "; yours kept (" + dll + "="
+                                + userNamed.get(dll) + ")");
+                        continue;
+                    }
+                    if (overGame && com.winlator.cmod.core.GameXInputDlls.moveAside(gameXInputManifest(), e.getValue(), notes))
+                        continue;
+                    builtin.add(dll);
+                    notes.add("the game ships " + e.getValue().getName() + ": Wine's builtin " + dll + " for it (=b)");
+                }
+                com.winlator.cmod.core.GameXInputDlls.Overrides o =
+                        com.winlator.cmod.core.GameXInputDlls.overrides(before, builtin);
+                if (!o.value.equals(before)) envVars.put("WINEDLLOVERRIDES", o.value);
+                line.append("; WINEDLLOVERRIDES=").append(o.value);
+                if (!o.kept.isEmpty()) line.append(" (yours kept for ").append(String.join(",", o.kept)).append(")");
+                for (String n : notes) line.append("; ").append(n);
+            } else {
+                line.append("; no override, Wine's builtin xinput stays in use");
+            }
+            Log.i("XServerDisplayActivity", line.toString());
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "Direct XInput (BANNERIN) environment failed", t);
+        }
+    }
+
+    /** Where GameXInputDlls records the game xinput DLLs it moved aside (app files, survives the session). */
+    private File gameXInputManifest() {
+        return new File(getFilesDir(), com.winlator.cmod.core.GameXInputDlls.MANIFEST_NAME);
+    }
+
+    /** The folder of the game's executable, for the shipped-XInput-DLL check (empty for .lnk shortcuts). */
+    private java.util.List<File> gameExeFolders() {
+        java.util.List<File> dirs = new ArrayList<>();
+        try {
+            if (shortcut == null || container == null || shortcut.path == null || shortcut.path.endsWith(".lnk"))
+                return dirs;
+            String path = shortcut.path.trim().replace("\"", "");
+            int slash = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'));
+            if (slash < 0) return dirs;
+            String winDir = path.substring(0, slash);
+            if (winDir.length() < 2 || winDir.charAt(1) != ':') return dirs;
+            String letter = winDir.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+            String rel = winDir.substring(2).replace('\\', '/');
+            while (rel.startsWith("/")) rel = rel.substring(1);
+            String root = null;
+            if (letter.equals("C")) {
+                root = new File(container.getRootDir(), ".wine/drive_c").getAbsolutePath();
+            } else {
+                for (String[] drive : container.drivesIterator()) {
+                    if (drive[0].equalsIgnoreCase(letter)) { root = drive[1]; break; }
+                }
+                if (root == null && letter.equals("Z")) {
+                    File imagefsRoot = container.getRootDir().getParentFile() != null
+                            ? container.getRootDir().getParentFile().getParentFile() : null;
+                    if (imagefsRoot != null) root = imagefsRoot.getAbsolutePath();
+                }
+            }
+            if (root == null) return dirs;
+            File dir = rel.isEmpty() ? new File(root) : new File(root, rel);
+            if (dir.isDirectory()) dirs.add(dir);
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "game folder for the xinput check", t);
+        }
+        return dirs;
     }
 
     private void setupXEnvironment() throws PackageManager.NameNotFoundException {
@@ -2282,7 +2472,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         if (exiting.get()) return;
         com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
+        applyBannerinXInputEnv(envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
+        // Direct XInput's mode/flags for BANNERIN's control block (the launcher writes it with the
+        // slots' identity before the guest starts).
+        com.winlator.cmod.core.BannerinXInput.LaunchControl bxControl =
+                com.winlator.cmod.core.BannerinXInput.launchControlMode(bxinputSync, false);
+        guestProgramLauncherComponent.setBannerinLaunchControl(bxControl.xinputMode, bxControl.xinputFlags);
         guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
 
         environment.addComponent(guestProgramLauncherComponent);
@@ -4937,6 +5133,34 @@ public class XServerDisplayActivity extends AppCompatActivity {
         return getHudMode() != 0;
     }
 
+    // ---- BANNERIN stick pacing (ported from Bannerlator) -----------------------------------------
+    // Readers in auto pacing (the default) send one stick-only update per game frame, so a game that
+    // takes one input report per rendered frame never falls behind. They need the game's frame rate
+    // whether or not a HUD is shown: the frame feed follows the HUD's window when it has one, else the
+    // focused application window (checked at most twice a second). Without frames (menus, the native
+    // X11 path) the readers use a fixed 60 Hz.
+    private volatile int padFeedWindowId = -1;
+    private long padFeedBindTryMs;
+
+    private void feedPadFrame(Window window) {
+        if (window == null) return;
+        int bound = frameRatingWindowId != -1 ? frameRatingWindowId : padFeedWindowId;
+        if (bound == -1) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - padFeedBindTryMs < 500) return;
+            padFeedBindTryMs = now;
+            try {
+                Window focused = xServer.windowManager.getFocusedWindow();
+                if (focused == null || focused.id != window.id || !window.isApplicationWindow()) return;
+            } catch (Exception e) {
+                return;
+            }
+            padFeedWindowId = bound = window.id;
+        }
+        if (window.id != bound) return;
+        com.winlator.cmod.inputcontrols.BannerinWriter.onGameFrame();
+    }
+
     public void updateFrameRating(Window window) {
         if (window == null || frameRatingWindowId != window.id) return;
         if (classicHud != null) classicHud.update();
@@ -4966,6 +5190,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void changeFrameRatingVisibility(Window window, Property property) {
 
         String propName = (property != null) ? property.nameAsString() : null;
+
+        // BANNERIN frame feed: prefer the window the game renders into (it carries _MESA_DRV), and
+        // forget a window that goes away.
+        if (property != null) {
+            if (propName.contains("_MESA_DRV")) padFeedWindowId = window.id;
+        } else if (window.id == padFeedWindowId) {
+            padFeedWindowId = -1;
+        }
 
         if (property != null) {
             if (activeRendererWindowId == -1 && propName.contains("_MESA_DRV")) {

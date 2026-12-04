@@ -473,6 +473,44 @@ public class Container {
         catch (JSONException e) {}
     }
 
+    // ---- BANNERIN controller transport settings (ported from Bannerlator, GPL-3.0) ----------------
+    // Stored in extraData so an untouched container keeps its file unchanged.
+
+    // Controller identity (core.ControllerIdentity): what the virtual pads say they are to a Wine game
+    // (FAKE_EVDEV_IDENTITY at launch). Absent = Generic, the identity every container had before.
+    public String getControllerIdentity() {
+        String v = com.winlator.cmod.core.ControllerIdentity.normalize(
+                getExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA, ""));
+        return v != null ? v : com.winlator.cmod.core.ControllerIdentity.GENERIC;
+    }
+
+    public void setControllerIdentity(String identity) {
+        String v = com.winlator.cmod.core.ControllerIdentity.normalize(identity);
+        putExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA,
+                v == null || v.equals(com.winlator.cmod.core.ControllerIdentity.GENERIC) ? null : v);
+    }
+
+    // Direct XInput (core.BannerinXInput): the BANNERIN-XInput DLLs in this prefix. Default off.
+    public boolean isBannerinXInput() {
+        return "1".equals(getExtra("bannerinXInput", "0"));
+    }
+
+    public void setBannerinXInput(boolean on) {
+        putExtra("bannerinXInput", on ? "1" : null);
+    }
+
+    // "Allow in-game switching" of the XInput source: our DLLs go into the prefix either way, beside
+    // Wine's own xinput1_4 (the forward target), so Direct XInput can be turned on or off mid-game.
+    // Default off in Ludashi, so a container that never enables Direct XInput keeps Wine's XInput
+    // DLLs untouched.
+    public boolean isBannerinXInputSwitching() {
+        return "1".equals(getExtra("bannerinXInputSwitching", "0"));
+    }
+
+    public void setBannerinXInputSwitching(boolean on) {
+        putExtra("bannerinXInputSwitching", on ? "1" : null);
+    }
+
     // Controller vibration (PC-accurate dual-motor rumble), per-container — ported from Bannerlator (GPL-3.0). Mode gates WHERE rumble
     // goes: 0=Off 1=Controller(default, matches the pre-existing hardcoded behavior) 2=Device(phone)
     // 3=Both. Intensity (0..100) scales amplitude on top of the master/per-slot toggles in WinHandler.
