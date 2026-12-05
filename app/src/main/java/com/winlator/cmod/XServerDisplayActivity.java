@@ -15,12 +15,15 @@ import android.graphics.drawable.GradientDrawable;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.content.Context;
+import android.hardware.input.InputManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
@@ -98,6 +101,8 @@ import com.winlator.cmod.midi.MidiHandler;
 import com.winlator.cmod.midi.MidiManager;
 import com.winlator.cmod.widget.FrameRating;
 import com.winlator.cmod.widget.SeekBar;
+import com.winlator.cmod.core.GyroCalibrator;
+import android.view.Surface;
 import com.winlator.cmod.widget.WinlatorHUD;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.widget.LogView;
@@ -110,6 +115,7 @@ import com.winlator.cmod.widget.VulkanRendererControls;
 import com.winlator.cmod.winhandler.MouseEventFlags;
 import com.winlator.cmod.winhandler.TaskManagerSidebar;
 import com.winlator.cmod.winhandler.WinHandler;
+import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
 import com.winlator.cmod.xenvironment.ImageFs;
 import com.winlator.cmod.xenvironment.XEnvironment;
@@ -230,6 +236,43 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private boolean simulateTouchScreen = false;
 
     private SensorManager sensorManager;
+    // Gyro (motion aim) — ported from Bannerlator. Rate samples go to WinHandler.updateGyroData,
+    // orientation ("tilt to aim") samples to updateGyroOrientation. Inert without a gyroscope.
+    private Sensor gyroSensor;
+    private Sensor gyroRotationSensor;
+    private boolean gyroListenerRegistered = false;
+    private int registeredGyroSensorType = -1;
+    private volatile int cachedDisplayRotation = Surface.ROTATION_90;
+    private final float[] gyroRotationMatrix = new float[9];
+    private final float[] gyroRemappedMatrix = new float[9];
+    private final float[] gyroOrientationAngles = new float[3];
+    private final float[] gyroRotationVector = new float[4];
+    // A 180-degree flip between the two landscape sides changes the display rotation WITHOUT a
+    // configuration change, so onConfigurationChanged alone would leave the cached rotation stale.
+    private android.hardware.display.DisplayManager gyroDisplayManager;
+    private final android.hardware.display.DisplayManager.DisplayListener gyroDisplayListener =
+            new android.hardware.display.DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) {}
+        @Override public void onDisplayRemoved(int displayId) {}
+        @Override public void onDisplayChanged(int displayId) { refreshCachedDisplayRotation(); }
+    };
+    private final SensorEventListener gyroListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (winHandler == null) return;
+            int type = event.sensor.getType();
+            if (type == Sensor.TYPE_GYROSCOPE) {
+                dispatchGyroRate(event.values[0], event.values[1]);
+            }
+            else if (type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR) {
+                computeGyroOrientation(event.values);
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        }
+    };
 
     private long startTime;
     private SharedPreferences playtimePrefs;
@@ -263,6 +306,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        refreshCachedDisplayRotation();
         if (sidebarLocales != null && !sidebarLocales.equals(newConfig.getLocales())) {
             sidebarLocales = newConfig.getLocales();
             com.winlator.cmod.ui.UiStrings.invalidate();
@@ -383,6 +427,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
+                // The menu owns the controller while it is open: nothing held stays applied in the game.
+                if (winHandler != null) winHandler.neutralizeControllers();
                 if (modernSidebar != null) modernSidebar.onOpened(isPaused);
                 else openSidebarPanel(activeSidebarItemId, activeSidebarPanelId);
             }
@@ -477,6 +523,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         if (shortcut == null) Shortcut.preserveContainerGameSettings(container);
+
+        initGyroSensors();
+        applyGyroConfig();
+        applyControllerConfig();
 
         taskAffinityMask = (short) ProcessHelper.getAffinityMask(container.getCPUList(true));
         taskAffinityMaskWoW64 = (short) ProcessHelper.getAffinityMask(container.getCPUListWoW64(true));
@@ -630,6 +680,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     preloaderDialog.closeOnUiThread();
                     winStarted[0] = true;
                 }
+                feedPadFrame(window);
 
                 if (frameRatingWindowId == window.id) {
                     if (classicHud != null) classicHud.update();
@@ -883,6 +934,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         startTime = System.currentTimeMillis();
         handler.removeCallbacks(savePlaytimeRunnable);
         handler.postDelayed(savePlaytimeRunnable, SAVE_INTERVAL_MS);
+        // onPause dropped the gyro listener so it can't drain the battery in the background.
+        refreshCachedDisplayRotation();
+        reloadGyroBias();
+        registerGyroSensor();
     }
 
     @Override
@@ -903,6 +958,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         savePlaytimeData();
         handler.removeCallbacks(savePlaytimeRunnable);
+        unregisterGyroSensor();
+        // Nothing may stay held while the game is paused: a button still down when the guest stops
+        // answering would come back pressed.
+        if (winHandler != null && inputControlsView != null) winHandler.releaseAllControllerInputs();
     }
 
     private void enterPipMode() {
@@ -1059,6 +1118,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
+        unregisterGyroSensor();
+        unregisterControllerHotplugWatcher();
+        if (gyroDisplayManager != null) {
+            gyroDisplayManager.unregisterDisplayListener(gyroDisplayListener);
+            gyroDisplayManager = null;
+        }
         runtimeStatusProbeStopped = true;
         if (runtimeStatusProbeThread != null) runtimeStatusProbeThread.interrupt();
         if (winlatorLogcatLogger != null) {
@@ -1099,26 +1164,979 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
+    // ---- Gyro (motion aim) — ported from Bannerlator (GPL-3.0) -------------------------------------
+
+    // Resolves sensors once. The listener is registered by applyGyroConfig, after the container (and
+    // so the gyro config) is known; onResume re-registers it, onPause drops it.
+    private void initGyroSensors() {
+        if (sensorManager == null)
+            sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensorManager != null) {
+            gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            // Orientation mode: game rotation vector first (no magnetometer, so a magnetic case can't
+            // drag the aim), plain rotation vector as the fallback, null when the device has neither.
+            gyroRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+            if (gyroRotationSensor == null)
+                gyroRotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        }
+        Log.i("XServerGyro", "Gyroscope sensor " + (gyroSensor != null ? "found: " + gyroSensor.getName() : "not available"));
+        Log.i("XServerGyro", "Rotation-vector sensor " + (gyroRotationSensor != null ? "found: " + gyroRotationSensor.getName() : "not available"));
+        refreshCachedDisplayRotation();
+        if (gyroDisplayManager == null && (gyroSensor != null || gyroRotationSensor != null)) {
+            gyroDisplayManager = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (gyroDisplayManager != null)
+                gyroDisplayManager.registerDisplayListener(gyroDisplayListener, handler);
+        }
+    }
+
+    // Resolves the whole gyro config ONCE and pushes it into WinHandler in a single call.
+    // enabled/target/activator/mode/sensitivity/invert are per-game (the shortcut extra wins, else the
+    // container value); deadzone/smoothing are container-only (they describe the hand and device).
+    private void applyGyroConfig() {
+        if (winHandler == null || container == null) return;
+        boolean gyroOn = container.isGyroEnabled();
+        int gyroTarget = container.getGyroTarget();
+        int gyroActivator = container.getGyroActivator();
+        int gyroActivationMode = container.getGyroActivationMode();
+        int gyroMode = container.getGyroMode();
+        float gyroSensitivity = container.getGyroSensitivity();
+        boolean gyroInvertX = container.isGyroInvertX();
+        boolean gyroInvertY = container.isGyroInvertY();
+        if (shortcut != null) {
+            gyroOn = shortcut.getExtra("gyroEnabled", gyroOn ? "1" : "0").equals("1");
+            gyroInvertX = shortcut.getExtra("gyroInvertX", gyroInvertX ? "1" : "0").equals("1");
+            gyroInvertY = shortcut.getExtra("gyroInvertY", gyroInvertY ? "1" : "0").equals("1");
+            try {
+                gyroTarget = Integer.parseInt(shortcut.getExtra("gyroTarget", String.valueOf(gyroTarget)));
+                gyroActivator = Integer.parseInt(shortcut.getExtra("gyroActivator", String.valueOf(gyroActivator)));
+                gyroActivationMode = Integer.parseInt(shortcut.getExtra("gyroActivationMode", String.valueOf(gyroActivationMode)));
+                gyroMode = Integer.parseInt(shortcut.getExtra("gyroMode", String.valueOf(gyroMode)));
+            } catch (NumberFormatException e) {}
+            try {
+                gyroSensitivity = Float.parseFloat(shortcut.getExtra("gyroSensitivity", String.valueOf(gyroSensitivity)));
+            } catch (NumberFormatException e) {}
+        }
+        // Orientation mode needs a rotation-vector sensor this device may not have: run rate mode, but
+        // don't rewrite the stored choice.
+        if (gyroMode == WinHandler.GYRO_MODE_ORIENTATION && gyroRotationSensor == null) {
+            Log.i("XServerGyro", "Gyro orientation mode requested but no rotation-vector sensor — running rate mode");
+            gyroMode = WinHandler.GYRO_MODE_RATE;
+        }
+        winHandler.applyGyroTuning(gyroOn, gyroTarget, gyroActivator, gyroActivationMode, gyroMode,
+                gyroSensitivity, container.getGyroDeadzone(), container.getGyroSmoothing(), gyroInvertX, gyroInvertY);
+        reloadGyroBias();
+        registerGyroSensor();
+    }
+
+    // Re-reads the calibration bias from the global prefs. GyroCalibrator honours a device stamp, so a
+    // bias restored from another phone comes back 0.
+    private void reloadGyroBias() {
+        if (winHandler == null || gyroSensor == null) return;
+        float[] bias = new float[2];
+        GyroCalibrator.loadBias(this, bias);
+        winHandler.setGyroBias(bias[0], bias[1]);
+    }
+
+    // Idempotent; a no-op without a sensor or while the gyro is switched off (no battery drain).
+    // Rate mode registers the gyroscope, orientation mode the rotation vector. The early-out compares
+    // the sensor TYPE so a mid-session mode change actually swaps the sensor.
+    private static final int GYRO_SAMPLING_PERIOD_US = 5000;
+
+    private void registerGyroSensor() {
+        if (sensorManager == null || winHandler == null) return;
+        if (!winHandler.isGyroEnabled()) {
+            unregisterGyroSensor();
+            return;
+        }
+        boolean orientationMode = winHandler.getGyroMode() == WinHandler.GYRO_MODE_ORIENTATION
+                && gyroRotationSensor != null;
+        Sensor sensor = orientationMode ? gyroRotationSensor : gyroSensor;
+        if (sensor == null) return;
+        if (gyroListenerRegistered && registeredGyroSensorType == sensor.getType()) return;
+        if (gyroListenerRegistered) sensorManager.unregisterListener(gyroListener);
+        // 200 Hz (5 ms) instead of SENSOR_DELAY_GAME's ~50 Hz: up to 15 ms less aim latency. WinHandler
+        // scales its filtering by the real sample interval, so the feel does not change.
+        sensorManager.registerListener(gyroListener, sensor, GYRO_SAMPLING_PERIOD_US);
+        gyroListenerRegistered = true;
+        registeredGyroSensorType = sensor.getType();
+        winHandler.resetGyroRuntimeState();
+    }
+
+    private void unregisterGyroSensor() {
+        if (sensorManager == null || !gyroListenerRegistered) return;
+        sensorManager.unregisterListener(gyroListener);
+        gyroListenerRegistered = false;
+        registeredGyroSensorType = -1;
+        // With the listener gone nothing arrives to un-latch a toggled-on gyro, so clear it here or the
+        // overlay would stay frozen into the last gamepad state the game saw.
+        if (winHandler != null) winHandler.resetGyroRuntimeState();
+    }
+
+    // Rate samples are raw device axes. Bannerlator's mapping (x -> stick X, y -> stick Y) is the one
+    // for ROTATION_90 (the usual sensorLandscape pose); the other rotations are mapped onto it so
+    // flipping the phone to the other landscape side doesn't invert the aim.
+    private void dispatchGyroRate(float gx, float gy) {
+        switch (cachedDisplayRotation) {
+            case Surface.ROTATION_0:
+                winHandler.updateGyroData(-gy, gx);
+                break;
+            case Surface.ROTATION_180:
+                winHandler.updateGyroData(gy, -gx);
+                break;
+            case Surface.ROTATION_270:
+                winHandler.updateGyroData(-gx, -gy);
+                break;
+            default:
+                winHandler.updateGyroData(gx, gy);
+                break;
+        }
+    }
+
+    // Rotation-vector sample -> yaw/pitch in radians, remapped so the axes follow the SCREEN.
+    private void computeGyroOrientation(float[] rotationVector) {
+        if (winHandler == null) return;
+        // Some Samsung builds hand out 5+ components and getRotationMatrixFromVector then throws.
+        float[] vector = rotationVector;
+        if (rotationVector.length > 4) {
+            System.arraycopy(rotationVector, 0, gyroRotationVector, 0, 4);
+            vector = gyroRotationVector;
+        }
+        SensorManager.getRotationMatrixFromVector(gyroRotationMatrix, vector);
+        int axisX = SensorManager.AXIS_X;
+        int axisY = SensorManager.AXIS_Y;
+        switch (cachedDisplayRotation) {
+            case Surface.ROTATION_90:
+                axisX = SensorManager.AXIS_Y;
+                axisY = SensorManager.AXIS_MINUS_X;
+                break;
+            case Surface.ROTATION_180:
+                axisX = SensorManager.AXIS_MINUS_X;
+                axisY = SensorManager.AXIS_MINUS_Y;
+                break;
+            case Surface.ROTATION_270:
+                axisX = SensorManager.AXIS_MINUS_Y;
+                axisY = SensorManager.AXIS_X;
+                break;
+            default:
+                break;
+        }
+        SensorManager.remapCoordinateSystem(gyroRotationMatrix, axisX, axisY, gyroRemappedMatrix);
+        SensorManager.getOrientation(gyroRemappedMatrix, gyroOrientationAngles);
+        winHandler.updateGyroOrientation(gyroOrientationAngles[0], gyroOrientationAngles[1]);
+    }
+
+    // Refreshed on rotation events only — never from the sample path (it's a binder call).
+    private void refreshCachedDisplayRotation() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.Display display = getDisplay();
+                if (display != null) {
+                    cachedDisplayRotation = display.getRotation();
+                    return;
+                }
+            }
+            cachedDisplayRotation = getWindowManager().getDefaultDisplay().getRotation();
+        }
+        catch (Exception e) {
+            // Keep the previous value; a stale remap beats a crashed activity.
+        }
+    }
+
+    // Per-game settings go to the shortcut when the game was launched from one, otherwise the
+    // container — the same keys applyGyroConfig reads back.
+    private void persistControllerExtra(String key, String value) {
+        if (shortcut != null) {
+            shortcut.putExtra(key, value);
+            shortcut.saveData();
+        }
+        else if (container != null) {
+            container.putExtra(key, value);
+            container.saveData();
+        }
+    }
+
+    // Deadzone/smoothing describe the hand and the device, so they always live on the container.
+    private void persistControllerContainerExtra(String key, String value) {
+        if (container == null) return;
+        container.putExtra(key, value);
+        container.saveData();
+    }
+
+    private int uiDp(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView uiLabel(Context context, String text) {
+        TextView tv = new TextView(context);
+        tv.setText(text);
+        tv.setTextSize(14);
+        tv.setPadding(0, uiDp(10), 0, uiDp(2));
+        return tv;
+    }
+
+    private Spinner uiSpinner(Context context, int arrayRes, int selection,
+                                java.util.function.IntConsumer onSelected) {
+        Spinner spinner = new Spinner(context);
+        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(context, arrayRes,
+                android.R.layout.simple_spinner_item);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(Math.max(0, Math.min(selection, adapter.getCount() - 1)), false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean first = true;
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                // Spinner fires once on layout for the initial selection — skip that one.
+                if (first) { first = false; if (position == selection) return; }
+                onSelected.accept(position);
+            }
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        return spinner;
+    }
+
+    // A float slider: `steps` discrete positions between min and max, label shows the live value.
+    private android.widget.SeekBar uiSlider(Context context, LinearLayout parent, String title,
+                                              float min, float max, int steps, float value,
+                                              java.util.function.Consumer<Float> onChange,
+                                              java.util.function.Consumer<Float> onCommit) {
+        TextView label = uiLabel(context, title);
+        parent.addView(label);
+        android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
+        seekBar.setMax(steps);
+        int progress = Math.round((value - min) / (max - min) * steps);
+        seekBar.setProgress(Math.max(0, Math.min(steps, progress)));
+        label.setText(String.format(java.util.Locale.US, "%s: %.2f", title, value));
+        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            private float current(android.widget.SeekBar sb) {
+                return min + (max - min) * sb.getProgress() / (float) steps;
+            }
+            @Override
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                float v = current(sb);
+                label.setText(String.format(java.util.Locale.US, "%s: %.2f", title, v));
+                if (fromUser) onChange.accept(v);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                onCommit.accept(current(sb));
+            }
+        });
+        parent.addView(seekBar);
+        return seekBar;
+    }
+
+    private void showGyroDialog() {
+        if (winHandler == null)
+            return;
+        final Context context = this;
+
+        if (gyroSensor == null && gyroRotationSensor == null) {
+            new androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle(R.string.gyroscope)
+                    .setMessage(R.string.gyro_not_available)
+                    .setPositiveButton(R.string.ok, null)
+                    .show();
+            return;
+        }
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
+        scroll.addView(root);
+
+        Switch swEnabled = new Switch(context);
+        swEnabled.setText(R.string.gyro_enable);
+        swEnabled.setChecked(winHandler.isGyroEnabled());
+        swEnabled.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroEnabled(checked);
+            persistControllerExtra("gyroEnabled", checked ? "1" : "0");
+            registerGyroSensor();
+        });
+        root.addView(swEnabled);
+
+        root.addView(uiLabel(context, getString(R.string.gyro_target)));
+        final Spinner[] modeSpinner = new Spinner[1];
+        root.addView(uiSpinner(context, R.array.gyro_target_entries, winHandler.getGyroTarget(), pos -> {
+            winHandler.setGyroTarget(pos);
+            persistControllerExtra("gyroTarget", String.valueOf(pos));
+            // The mouse target forces rate mode (see WinHandler.sanitizeGyroMode); reflect that.
+            if (modeSpinner[0] != null) {
+                modeSpinner[0].setSelection(winHandler.getGyroMode(), false);
+                modeSpinner[0].setEnabled(pos != WinHandler.GYRO_TARGET_MOUSE && gyroRotationSensor != null);
+            }
+            registerGyroSensor();
+        }));
+
+        root.addView(uiLabel(context, getString(R.string.gyro_mode)));
+        modeSpinner[0] = uiSpinner(context, R.array.gyro_mode_entries, winHandler.getGyroMode(), pos -> {
+            winHandler.setGyroMode(pos);
+            persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+            registerGyroSensor();
+        });
+        modeSpinner[0].setEnabled(winHandler.getGyroTarget() != WinHandler.GYRO_TARGET_MOUSE
+                && gyroRotationSensor != null);
+        root.addView(modeSpinner[0]);
+
+        root.addView(uiLabel(context, getString(R.string.gyro_activator)));
+        root.addView(uiSpinner(context, R.array.gyro_activator_entries, winHandler.getGyroActivator(), pos -> {
+            winHandler.setGyroActivator(pos);
+            persistControllerExtra("gyroActivator", String.valueOf(pos));
+        }));
+
+        root.addView(uiLabel(context, getString(R.string.gyro_activation_mode)));
+        root.addView(uiSpinner(context, R.array.gyro_activation_mode_entries, winHandler.getGyroActivationMode(), pos -> {
+            winHandler.setGyroActivationMode(pos);
+            persistControllerExtra("gyroActivationMode", String.valueOf(pos));
+        }));
+
+        uiSlider(context, root, getString(R.string.gyro_sensitivity), 0.1f, 10.0f, 99,
+                winHandler.getGyroSensitivity(),
+                v -> winHandler.setGyroSensitivity(v),
+                v -> persistControllerExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity())));
+        uiSlider(context, root, getString(R.string.gyro_deadzone), 0.0f, 0.5f, 50,
+                winHandler.getGyroDeadzone(),
+                v -> winHandler.setGyroDeadzone(v),
+                v -> persistControllerContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone())));
+        uiSlider(context, root, getString(R.string.gyro_smoothing), 0.0f, 0.95f, 19,
+                winHandler.getGyroSmoothing(),
+                v -> winHandler.setGyroSmoothing(v),
+                v -> persistControllerContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing())));
+
+        CheckBox cbInvertX = new CheckBox(context);
+        cbInvertX.setText(R.string.gyro_invert_x);
+        cbInvertX.setChecked(winHandler.isGyroInvertX());
+        cbInvertX.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroInvertX(checked);
+            persistControllerExtra("gyroInvertX", checked ? "1" : "0");
+        });
+        root.addView(cbInvertX);
+
+        CheckBox cbInvertY = new CheckBox(context);
+        cbInvertY.setText(R.string.gyro_invert_y);
+        cbInvertY.setChecked(winHandler.isGyroInvertY());
+        cbInvertY.setOnCheckedChangeListener((b, checked) -> {
+            winHandler.setGyroInvertY(checked);
+            persistControllerExtra("gyroInvertY", checked ? "1" : "0");
+        });
+        root.addView(cbInvertY);
+
+        android.widget.Button btRecenter = new android.widget.Button(context);
+        btRecenter.setText(R.string.gyro_recenter);
+        btRecenter.setOnClickListener(v -> {
+            winHandler.recenterGyroOrientation();
+            Toast.makeText(context, R.string.gyro_recentered, Toast.LENGTH_SHORT).show();
+        });
+        root.addView(btRecenter);
+
+        TextView calibrationStatus = uiLabel(context, getString(GyroCalibrator.isCalibrated(context)
+                ? R.string.gyro_calibrated : R.string.gyro_not_calibrated));
+        android.widget.Button btCalibrate = new android.widget.Button(context);
+        btCalibrate.setText(R.string.gyro_calibrate);
+        btCalibrate.setEnabled(gyroSensor != null);
+        btCalibrate.setOnClickListener(v -> {
+            btCalibrate.setEnabled(false);
+            calibrationStatus.setText(R.string.gyro_calibrating);
+            // The game's own listener would keep injecting while the user holds still; drop it for
+            // the duration of the pass and put it back afterwards.
+            unregisterGyroSensor();
+            GyroCalibrator.calibrate(context, result -> {
+                btCalibrate.setEnabled(true);
+                if (result instanceof GyroCalibrator.Result.Success) {
+                    calibrationStatus.setText(R.string.gyro_calibrated);
+                    reloadGyroBias();
+                }
+                else if (result == GyroCalibrator.Result.Moved.INSTANCE) {
+                    calibrationStatus.setText(R.string.gyro_calibration_moved);
+                }
+                else {
+                    calibrationStatus.setText(R.string.gyro_calibration_failed);
+                }
+                registerGyroSensor();
+                return kotlin.Unit.INSTANCE;
+            });
+        });
+        root.addView(calibrationStatus);
+        root.addView(btCalibrate);
+
+        android.widget.Button btClearCalibration = new android.widget.Button(context);
+        btClearCalibration.setText(R.string.gyro_clear_calibration);
+        btClearCalibration.setOnClickListener(v -> {
+            GyroCalibrator.clearBias(context);
+            winHandler.setGyroBias(0.0f, 0.0f);
+            calibrationStatus.setText(R.string.gyro_not_calibrated);
+        });
+        root.addView(btClearCalibration);
+
+        TextView hint = uiLabel(context, getString(R.string.gyro_hint));
+        hint.setTextSize(12);
+        root.addView(hint);
+
+        new androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle(R.string.gyroscope)
+                .setView(scroll)
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
     private boolean ownsPrefixLease;
+    // ---- Controller settings resolution (ported from Bannerlator) ---------------------------------
+    // Per-game value (shortcut extra) when launched from a shortcut, else the container's value.
+    private String resolvedControllerExtra(String key, String containerValue) {
+        return shortcut != null ? shortcut.getExtra(key, containerValue) : containerValue;
+    }
+
+    private int resolvedControllerInt(String key, int containerValue) {
+        try {
+            return Integer.parseInt(resolvedControllerExtra(key, String.valueOf(containerValue)));
+        } catch (NumberFormatException e) {
+            return containerValue;
+        }
+    }
+
+    private int resolvedVibrationMode() {
+        return resolvedControllerInt("vibrationMode", container.getVibrationMode());
+    }
+
+    private int resolvedVibrationIntensity() {
+        return Math.max(0, Math.min(100, resolvedControllerInt("vibrationIntensity", container.getVibrationIntensity())));
+    }
+
+    private int resolvedRumbleMotors() {
+        Integer fromShortcut = shortcut != null
+                ? com.winlator.cmod.core.RumbleMotors.parse(shortcut.getExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, "")) : null;
+        return fromShortcut != null ? fromShortcut : container.getRumbleMotors();
+    }
+
+    // Pushes the resolved controller configuration into WinHandler once the container is known.
+    private void applyControllerConfig() {
+        if (winHandler == null || container == null) return;
+        winHandler.setVibrationTuning(resolvedVibrationMode(), resolvedVibrationIntensity());
+        winHandler.setRumbleMotors(resolvedRumbleMotors());
+        // Auto-hide implies YIELD: a connecting pad takes the on-screen pad's slot so the overlay can hide.
+        winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad()
+                ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+        registerControllerHotplugWatcher();
+        Log.i("XServerDisplayActivity", "Rumble motors: "
+                + com.winlator.cmod.core.RumbleMotors.label(winHandler.getRumbleMotors()) + " ("
+                + com.winlator.cmod.core.RumbleMotors.deviceNote() + ")");
+    }
+
+    // ---- Controller settings API ----
+    // One place that applies AND persists each controller setting. The unified Controller panel in
+    // the sidebar (ui/ControllerPanel.kt) and the legacy dialogs both go through these, so a value
+    // changed in either is applied to WinHandler live and saved per game (or container) the same way.
+
+    public boolean ctlHasGyroSensor() { return gyroSensor != null || gyroRotationSensor != null; }
+    public boolean ctlHasRotationSensor() { return gyroRotationSensor != null; }
+    public boolean ctlHasRateSensor() { return gyroSensor != null; }
+
+    public void ctlSetGyroEnabled(boolean enabled) {
+        if (winHandler == null) return;
+        winHandler.setGyroEnabled(enabled);
+        persistControllerExtra("gyroEnabled", enabled ? "1" : "0");
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroTarget(int target) {
+        if (winHandler == null) return;
+        winHandler.setGyroTarget(target);
+        persistControllerExtra("gyroTarget", String.valueOf(target));
+        persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setGyroMode(mode);
+        persistControllerExtra("gyroMode", String.valueOf(winHandler.getGyroMode()));
+        registerGyroSensor();
+    }
+
+    public void ctlSetGyroActivator(int activator) {
+        if (winHandler == null) return;
+        winHandler.setGyroActivator(activator);
+        persistControllerExtra("gyroActivator", String.valueOf(activator));
+    }
+
+    public void ctlSetGyroActivationMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setGyroActivationMode(mode);
+        persistControllerExtra("gyroActivationMode", String.valueOf(mode));
+    }
+
+    /** persist=false while a slider is being dragged; true once on release. */
+    public void ctlSetGyroSensitivity(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroSensitivity(value);
+        if (persist) persistControllerExtra("gyroSensitivity", String.valueOf(winHandler.getGyroSensitivity()));
+    }
+
+    public void ctlSetGyroDeadzone(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroDeadzone(value);
+        if (persist) persistControllerContainerExtra("gyroDeadzone", String.valueOf(winHandler.getGyroDeadzone()));
+    }
+
+    public void ctlSetGyroSmoothing(float value, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setGyroSmoothing(value);
+        if (persist) persistControllerContainerExtra("gyroSmoothing", String.valueOf(winHandler.getGyroSmoothing()));
+    }
+
+    public void ctlSetGyroInvertX(boolean invert) {
+        if (winHandler == null) return;
+        winHandler.setGyroInvertX(invert);
+        persistControllerExtra("gyroInvertX", invert ? "1" : "0");
+    }
+
+    public void ctlSetGyroInvertY(boolean invert) {
+        if (winHandler == null) return;
+        winHandler.setGyroInvertY(invert);
+        persistControllerExtra("gyroInvertY", invert ? "1" : "0");
+    }
+
+    public void ctlRecenterGyro() {
+        if (winHandler != null) winHandler.recenterGyroOrientation();
+    }
+
+    public boolean ctlIsGyroCalibrated() { return GyroCalibrator.isCalibrated(this); }
+
+    /** Runs a calibration pass; onDone gets 0 = success, 1 = the device moved, 2 = failed. */
+    public void ctlCalibrateGyro(java.util.function.IntConsumer onDone) {
+        if (gyroSensor == null) { onDone.accept(2); return; }
+        // The game's own listener would keep injecting while the user holds still; drop it for the
+        // duration of the pass and put it back afterwards.
+        unregisterGyroSensor();
+        GyroCalibrator.calibrate(this, result -> {
+            int code;
+            if (result instanceof GyroCalibrator.Result.Success) { reloadGyroBias(); code = 0; }
+            else if (result == GyroCalibrator.Result.Moved.INSTANCE) code = 1;
+            else code = 2;
+            registerGyroSensor();
+            onDone.accept(code);
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    public void ctlClearGyroCalibration() {
+        GyroCalibrator.clearBias(this);
+        if (winHandler != null) winHandler.setGyroBias(0.0f, 0.0f);
+    }
+
+    public void ctlSetVibrationMaster(boolean enabled) {
+        if (winHandler != null) winHandler.setVibrationMasterEnabled(enabled);
+    }
+
+    public void ctlSetVibrationMode(int mode) {
+        if (winHandler == null) return;
+        winHandler.setVibrationTuning(mode, winHandler.getVibrationIntensity());
+        persistControllerExtra("vibrationMode", String.valueOf(winHandler.getVibrationMode()));
+    }
+
+    public void ctlSetVibrationIntensity(int percent, boolean persist) {
+        if (winHandler == null) return;
+        winHandler.setVibrationTuning(winHandler.getVibrationMode(), percent);
+        if (persist) persistControllerExtra("vibrationIntensity", String.valueOf(winHandler.getVibrationIntensity()));
+    }
+
+    public void ctlSetRumbleMotors(int motors) {
+        if (winHandler == null) return;
+        winHandler.setRumbleMotors(motors);
+        persistControllerExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, String.valueOf(winHandler.getRumbleMotors()));
+    }
+
+    public void ctlSetPlayerSlot(String descriptor, int desiredSlot) {
+        if (winHandler == null) return;
+        winHandler.setDeviceSlotAssignment(descriptor, desiredSlot);
+        persistControllerSlotOverrides();
+        updateAutoHideForControllers();
+    }
+
+    public int ctlOnScreenControllerMode() { return resolvedOnScreenControllerMode(); }
+    public boolean ctlAutoHideControlsOnPad() { return resolvedAutoHideControlsOnPad(); }
+
+    public void ctlSetOnScreenControllerMode(int mode) {
+        if (winHandler == null) return;
+        persistControllerExtra("onScreenControllerMode", String.valueOf(mode));
+        winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad() ? Container.ON_SCREEN_MODE_YIELD : mode);
+    }
+
+    public void ctlSetAutoHideControlsOnPad(boolean enabled) {
+        if (winHandler == null) return;
+        persistControllerExtra("autoHideControlsOnPad", enabled ? "1" : "0");
+        winHandler.setOnScreenControllerMode(enabled ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+        updateAutoHideForControllers();
+    }
+
+    public void ctlResetInput() {
+        if (winHandler == null) return;
+        winHandler.resetInputPipeline();
+        updateAutoHideForControllers();
+    }
+
+    public int ctlMenuButtonKeyCode() { return menuButtonKeyCode(); }
+
+    public void ctlSetMenuButtonKeyCode(int keyCode) {
+        if (preferences != null) preferences.edit().putInt(PREF_MENU_BUTTON, keyCode).apply();
+    }
+
+    // ---- BANNERIN pad settings (ported from Bannerlator) --------------------------------------------
+    // Identity and DirectInput vibration are read when a pad is opened, so a change reconnects the
+    // pads (the game sees them unplugged and plugged back in). Stick updates apply live. Direct XInput
+    // installs DLLs into the prefix, so it applies from the next launch.
+
+    public String ctlControllerIdentity() {
+        return com.winlator.cmod.core.ControllerIdentity.effective(container, shortcut);
+    }
+
+    public boolean ctlControllerIdentityFromEnv() {
+        String src = com.winlator.cmod.core.ControllerIdentity.source(container, shortcut);
+        return src != null && src.contains("env");
+    }
+
+    public java.util.List<com.winlator.cmod.core.ControllerIdentity.Identity> ctlControllerIdentityChoices() {
+        return com.winlator.cmod.core.ControllerIdentity.wineChoices();
+    }
+
+    public void ctlSetControllerIdentity(String identity) {
+        String v = com.winlator.cmod.core.ControllerIdentity.forWine(identity);
+        persistControllerExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA, v);
+        com.winlator.cmod.core.BannerinSessionControl.writeSlotIdentities(ctlControllerIdentity());
+        ctlResetInput();
+    }
+
+    public boolean ctlDInputVibration() {
+        return com.winlator.cmod.core.DInputVibration.effective(container, shortcut);
+    }
+
+    public boolean ctlDInputVibrationFromEnv() {
+        return com.winlator.cmod.core.DInputVibration.envOverride(container, shortcut) != null;
+    }
+
+    public void ctlSetDInputVibration(boolean on) {
+        persistControllerExtra(com.winlator.cmod.core.DInputVibration.EXTRA, on ? "1" : "0");
+        com.winlator.cmod.core.BannerinSessionControl.writeFfMode(
+                com.winlator.cmod.core.DInputVibration.forGame(container, shortcut));
+        ctlResetInput();
+    }
+
+    public com.winlator.cmod.core.StickPacing ctlStickPacing() {
+        return com.winlator.cmod.core.StickPacing.forGame(container, shortcut);
+    }
+
+    public boolean ctlStickPacingFromEnv() {
+        return com.winlator.cmod.core.StickPacing.envOverrides(container, shortcut);
+    }
+
+    public void ctlSetStickPacing(com.winlator.cmod.core.StickPacing pacing) {
+        persistControllerExtra(com.winlator.cmod.core.StickPacing.EXTRA, pacing.format());
+        com.winlator.cmod.core.BannerinXInput.LaunchControl bx =
+                com.winlator.cmod.core.BannerinXInput.launchControlMode(bxinputSync, false);
+        com.winlator.cmod.core.BannerinSessionControl.writeSessionControl(ctlStickPacing(),
+                bx.xinputMode, bx.xinputFlags, ctlStickPacingFromEnv());
+    }
+
+    public boolean ctlDirectXInput() {
+        return com.winlator.cmod.core.BannerinXInput.effective(container, shortcut);
+    }
+
+    /** Whether this build carries the BANNERIN-XInput DLLs at all. */
+    public boolean ctlDirectXInputAvailable() {
+        return !com.winlator.cmod.core.BannerinXInput.bundledShas(this).isEmpty();
+    }
+
+    /** Whether Direct XInput is running in this session (the DLLs were installed at launch). */
+    public boolean ctlDirectXInputActive() {
+        com.winlator.cmod.core.BannerinXInput.Result sync = bxinputSync;
+        return sync != null && sync.installed && sync.directOn;
+    }
+
+    public void ctlSetDirectXInput(boolean on) {
+        persistControllerExtra(com.winlator.cmod.core.BannerinXInput.EXTRA_KEY, on ? "1" : "0");
+    }
+
+    public void ctlOpenControllerTest() {
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        showControllerTestDialog();
+    }
+
+    // ---- Player slots (ported from Bannerlator) ----
+
+    private String resolvedControllerSlotOverridesJson() {
+        String fallback = container != null ? container.getControllerSlotOverrides() : "{}";
+        if (shortcut == null) return fallback;
+        return shortcut.getExtra("controllerSlotOverrides", fallback);
+    }
+
+    private int resolvedOnScreenControllerMode() {
+        int fallback = container != null ? container.getOnScreenControllerMode() : Container.ON_SCREEN_MODE_DEFAULT;
+        int v = resolvedControllerInt("onScreenControllerMode", fallback);
+        return (v < Container.ON_SCREEN_MODE_KEEP || v > Container.ON_SCREEN_MODE_SHARE) ? fallback : v;
+    }
+
+    private boolean resolvedAutoHideControlsOnPad() {
+        boolean fallback = container != null && container.isAutoHideControlsOnPad();
+        return "1".equals(resolvedControllerExtra("autoHideControlsOnPad", fallback ? "1" : "0"));
+    }
+
+    /** Launch worker thread: seats the on-screen pad on the main thread and waits for it, at most 2 s. */
+    private void seatOnScreenPadBeforeBoot() {
+        final java.util.concurrent.CountDownLatch seated = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                if (winHandler != null) winHandler.seatOnScreenPadAtBoot();
+            } finally {
+                seated.countDown();
+            }
+        });
+        try {
+            if (!seated.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                Log.w("XServerDisplayActivity", "on-screen pad not seated before boot (main thread busy)");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private InputManager.InputDeviceListener controllerHotplugWatcher;
+
+    /** Re-evaluates auto-hide after a pad connects or leaves (after WinHandler's 400 ms debounce). */
+    private void registerControllerHotplugWatcher() {
+        if (controllerHotplugWatcher != null) return;
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im == null) return;
+        final Runnable reevaluate = this::updateAutoHideForControllers;
+        controllerHotplugWatcher = new InputManager.InputDeviceListener() {
+            private void later() {
+                handler.removeCallbacks(reevaluate);
+                handler.postDelayed(reevaluate, 600);
+            }
+            @Override public void onInputDeviceAdded(int deviceId) { later(); }
+            @Override public void onInputDeviceRemoved(int deviceId) { later(); }
+            @Override public void onInputDeviceChanged(int deviceId) { later(); }
+        };
+        im.registerInputDeviceListener(controllerHotplugWatcher, handler);
+        handler.postDelayed(reevaluate, 600);
+    }
+
+    private void unregisterControllerHotplugWatcher() {
+        if (controllerHotplugWatcher == null) return;
+        InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (im != null) im.unregisterInputDeviceListener(controllerHotplugWatcher);
+        controllerHotplugWatcher = null;
+    }
+
+    /** Auto-hide: hide the touch controls while a physical controller holds the on-screen pad's slot,
+     *  and restore them (only if the user had them on) once no controller does. */
+    private void updateAutoHideForControllers() {
+        if (winHandler == null || inputControlsView == null || !resolvedAutoHideControlsOnPad()) return;
+        java.util.List<WinHandler.PlayerSlotInfo> slots = winHandler.getPlayerSlotAssignments();
+        int oscHomeSlot = 0;
+        for (WinHandler.PlayerSlotInfo s : slots) {
+            if (s.isOnScreen) { if (s.override >= 0) oscHomeSlot = s.override; break; }
+        }
+        boolean padTakingOver = false;
+        for (WinHandler.PlayerSlotInfo s : slots) {
+            if (s.isGameController && s.currentSlot >= 0 && s.currentSlot == oscHomeSlot) { padTakingOver = true; break; }
+        }
+        boolean userWantsControls = preferences.getBoolean("show_touchscreen_controls_enabled", false);
+        if (padTakingOver) {
+            if (inputControlsView.isShowTouchscreenControls()) {
+                if (timeoutHandler != null && hideControlsRunnable != null) timeoutHandler.removeCallbacks(hideControlsRunnable);
+                inputControlsView.setShowTouchscreenControls(false);
+                inputControlsView.invalidate();
+                winHandler.sendGamepadState();
+                Log.d("XServerDisplayActivity", "auto-hide: controller took the on-screen slot -> hiding touch controls");
+            }
+        } else if (userWantsControls && !inputControlsView.isShowTouchscreenControls()) {
+            inputControlsView.setShowTouchscreenControls(true);
+            inputControlsView.invalidate();
+            winHandler.sendGamepadState();
+            if (preferences.getBoolean("touchscreen_timeout_enabled", false)) startTouchscreenTimeout();
+            Log.d("XServerDisplayActivity", "auto-hide: no controller on the on-screen slot -> restoring touch controls");
+        }
+    }
+
+    private void persistControllerSlotOverrides() {
+        if (winHandler == null) return;
+        persistControllerExtra("controllerSlotOverrides",
+                WinHandler.buildSlotOverridesJson(winHandler.getManualSlotOverrides()));
+    }
+
+    private void showPlayersDialog() {
+        if (winHandler == null) return;
+        final Context context = this;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        final LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
+        scroll.addView(root);
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            root.removeAllViews();
+            java.util.List<WinHandler.PlayerSlotInfo> slots = winHandler.getPlayerSlotAssignments();
+            if (slots.isEmpty()) root.addView(uiLabel(context, getString(R.string.players_none)));
+            for (final WinHandler.PlayerSlotInfo info : slots) {
+                String now = info.currentSlot >= 0
+                        ? getString(R.string.players_now_player, info.currentSlot + 1)
+                        : getString(R.string.players_now_none);
+                String name = info.isOnScreen ? getString(R.string.players_on_screen) : info.displayName;
+                TextView title = uiLabel(context, name + "  \u2014  " + now);
+                title.setTextColor(0xFFFFFFFF);
+                root.addView(title);
+
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                // Spinner positions: 0 Auto, 1..4 Player 1..4, 5 Ignore.
+                int sel = info.override == WinHandler.SLOT_IGNORE ? 5 : (info.override >= 0 ? info.override + 1 : 0);
+                Spinner sp = uiSpinner(context, R.array.players_slot_entries, sel, pos -> {
+                    int desired = pos == 0 ? -1 : (pos == 5 ? WinHandler.SLOT_IGNORE : pos - 1);
+                    if (desired == info.override) return;
+                    winHandler.setDeviceSlotAssignment(info.descriptor, desired);
+                    persistControllerSlotOverrides();
+                    updateAutoHideForControllers();
+                    root.post(rebuild[0]);
+                });
+                row.addView(sp, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                if (!info.isOnScreen && info.currentSlot >= 0) {
+                    android.widget.Button identify = new android.widget.Button(context);
+                    identify.setText(R.string.players_identify);
+                    identify.setOnClickListener(v -> winHandler.testRumble(info.currentSlot));
+                    row.addView(identify);
+                }
+                root.addView(row);
+            }
+
+            root.addView(uiLabel(context, getString(R.string.players_on_screen_mode)));
+            root.addView(uiSpinner(context, R.array.players_on_screen_mode_entries, resolvedOnScreenControllerMode(), pos -> {
+                persistControllerExtra("onScreenControllerMode", String.valueOf(pos));
+                winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad() ? Container.ON_SCREEN_MODE_YIELD : pos);
+            }));
+
+            CheckBox cbAutoHide = new CheckBox(context);
+            cbAutoHide.setText(R.string.players_auto_hide);
+            cbAutoHide.setChecked(resolvedAutoHideControlsOnPad());
+            cbAutoHide.setOnCheckedChangeListener((b, checked) -> {
+                persistControllerExtra("autoHideControlsOnPad", checked ? "1" : "0");
+                winHandler.setOnScreenControllerMode(checked ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+                updateAutoHideForControllers();
+            });
+            root.addView(cbAutoHide);
+
+            android.widget.Button reset = new android.widget.Button(context);
+            reset.setText(R.string.players_reset_input);
+            reset.setOnClickListener(v -> {
+                winHandler.resetInputPipeline();
+                updateAutoHideForControllers();
+                root.post(rebuild[0]);
+            });
+            root.addView(reset);
+
+            root.addView(uiLabel(context, getString(R.string.controller_menu_button)));
+            int menuSel = 0;
+            for (int i = 0; i < MENU_BUTTON_KEYCODES.length; i++)
+                if (MENU_BUTTON_KEYCODES[i] == menuButtonKeyCode()) menuSel = i;
+            root.addView(uiSpinner(context, R.array.controller_menu_button_entries, menuSel,
+                    pos -> preferences.edit().putInt(PREF_MENU_BUTTON, MENU_BUTTON_KEYCODES[pos]).apply()));
+
+            android.widget.Button test = new android.widget.Button(context);
+            test.setText(R.string.controller_test);
+            test.setOnClickListener(v -> showControllerTestDialog());
+            root.addView(test);
+
+            TextView hint = uiLabel(context, getString(R.string.players_hint));
+            hint.setTextSize(12);
+            root.addView(hint);
+        };
+        rebuild[0].run();
+
+        new androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle(R.string.players)
+                .setView(scroll)
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
     private void showVibrationDialog() {
         if (winHandler == null)
             return;
+        final Context context = this;
 
-        Context context = this;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(uiDp(20), uiDp(8), uiDp(20), uiDp(8));
+        scroll.addView(root);
+
+        Switch swMaster = new Switch(context);
+        swMaster.setText(R.string.vibration_master);
+        swMaster.setChecked(winHandler.isVibrationMasterEnabled());
+        swMaster.setOnCheckedChangeListener((b, checked) -> winHandler.setVibrationMasterEnabled(checked));
+        root.addView(swMaster);
+
+        root.addView(uiLabel(context, getString(R.string.vibration_mode)));
+        root.addView(uiSpinner(context, R.array.vibration_mode_entries, winHandler.getVibrationMode(), pos -> {
+            winHandler.setVibrationTuning(pos, winHandler.getVibrationIntensity());
+            persistControllerExtra("vibrationMode", String.valueOf(pos));
+        }));
+
+        root.addView(uiLabel(context, getString(R.string.vibration_motors)));
+        root.addView(uiSpinner(context, R.array.vibration_motors_entries, winHandler.getRumbleMotors(), pos -> {
+            winHandler.setRumbleMotors(pos);
+            persistControllerExtra(com.winlator.cmod.core.RumbleMotors.EXTRA, String.valueOf(winHandler.getRumbleMotors()));
+        }));
+
+        TextView intensityLabel = uiLabel(context, "");
+        root.addView(intensityLabel);
+        android.widget.SeekBar sbIntensity = new android.widget.SeekBar(context);
+        sbIntensity.setMax(100);
+        sbIntensity.setProgress(winHandler.getVibrationIntensity());
+        intensityLabel.setText(getString(R.string.vibration_intensity) + ": " + winHandler.getVibrationIntensity() + "%");
+        sbIntensity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar sb, int p, boolean fromUser) {
+                intensityLabel.setText(getString(R.string.vibration_intensity) + ": " + p + "%");
+                if (fromUser) winHandler.setVibrationTuning(winHandler.getVibrationMode(), p);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                persistControllerExtra("vibrationIntensity", String.valueOf(winHandler.getVibrationIntensity()));
+            }
+        });
+        root.addView(sbIntensity);
+
+        root.addView(uiLabel(context, getString(R.string.vibration_slots)));
         int maxControllers = winHandler.getMaxControllers();
-        boolean[] checkedItems = new boolean[maxControllers];
-        String[] items = new String[maxControllers];
-
         for (int i = 0; i < maxControllers; i++) {
-            items[i] = getString(R.string.vibration_slot, i + 1);
-            checkedItems[i] = winHandler.isVibrationEnabledForSlot(i);
+            final int slot = i;
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            CheckBox cb = new CheckBox(context);
+            cb.setText(getString(R.string.vibration_slot, i + 1));
+            cb.setChecked(winHandler.isVibrationEnabledForSlot(i));
+            cb.setOnCheckedChangeListener((b, checked) -> winHandler.setVibrationEnabledForSlot(slot, checked));
+            row.addView(cb, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            android.widget.Button test = new android.widget.Button(context);
+            test.setText(R.string.vibration_test);
+            test.setEnabled(winHandler.slotHasVibrator(i));
+            test.setOnClickListener(v -> winHandler.testRumble(slot));
+            row.addView(test);
+            root.addView(row);
         }
+
+        TextView hint = uiLabel(context, getString(R.string.vibration_hint));
+        hint.setTextSize(12);
+        root.addView(hint);
 
         new androidx.appcompat.app.AlertDialog.Builder(context)
                 .setTitle(R.string.vibration)
-                .setMultiChoiceItems(items, checkedItems, (dialog, which, isChecked) -> {
-                    winHandler.setVibrationEnabledForSlot(which, isChecked);
-                })
+                .setView(scroll)
                 .setPositiveButton(R.string.ok, null)
                 .show();
     }
@@ -1126,6 +2144,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) requestUnbufferedControllerInput();
 
         if (hasFocus && cursorLock) {
             touchpadView.requestPointerCapture();
@@ -1186,6 +2205,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
             containerDataChanged = true;
         }
 
+        // Direct XInput (BANNERIN, ported from Bannerlator): our XInput DLLs into the prefix while the
+        // setting is on, the prefix's own xinput DLLs back when it is off (core.BannerinXInput). Every
+        // launch, idempotent, finishes or undoes an interrupted one; setupXEnvironment adds the
+        // WINEDLLOVERRIDES entry. A game xinput DLL an earlier session moved aside and never put back
+        // (it ended uncleanly) goes back first (core.GameXInputDlls).
+        for (String line : com.winlator.cmod.core.GameXInputDlls.restoreAll(gameXInputManifest()))
+            Log.i("XServerDisplayActivity", "Game xinput DLL: " + line);
+        String bxinputWineRoot = null;
+        try { bxinputWineRoot = imageFs.getWinePath(); } catch (Throwable ignored) {}
+        bxinputSync = com.winlator.cmod.core.BannerinXInput.syncForLaunch(this,
+                new File(imageFs.getRootDir(), ImageFs.WINEPREFIX), container, shortcut,
+                wineInfo != null && wineInfo.isArm64EC(),
+                bxinputWineRoot != null ? new File(bxinputWineRoot) : null);
+
         String desktopTheme = container.getDesktopTheme();
         if (!(desktopTheme + "," + xServer.screenInfo).equals(container.getExtra("desktopTheme"))) {
             WineThemeManager.apply(this, new WineThemeManager.ThemeInfo(desktopTheme), xServer.screenInfo);
@@ -1212,7 +2245,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 exclusiveXInput = extra.equals("1");
         }
 
-        WineUtils.setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput);
+        // Controller identity (BANNERIN): the DirectInput names follow what the pads say they are, and
+        // winebus maps them as gamepads unless the identity is the Classic DirectInput pad.
+        String padIdentity = com.winlator.cmod.core.ControllerIdentity.effective(container, shortcut);
+        WineUtils.setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput, padIdentity);
+        WineUtils.setWinebusOptions(container, com.winlator.cmod.core.ControllerIdentity.mapControllers(padIdentity));
 
         if (shortcut != null)
             startupSelection = shortcut.getExtra("startupSelection", String.valueOf(container.getStartupSelection()));
@@ -1222,6 +2259,102 @@ public class XServerDisplayActivity extends AppCompatActivity {
         containerDataChanged |= WineUtils.applyStartupSelection(container, startupSelection);
         if (containerDataChanged)
             container.saveData();
+    }
+
+    // ---- Direct XInput (BANNERIN, ported from Bannerlator, GPL-3.0) -------------------------------
+    private com.winlator.cmod.core.BannerinXInput.Result bxinputSync;
+
+    /** Direct XInput (core.BannerinXInput; launch thread, after the user's env vars are merged): when
+     *  setupWineSystemFiles put the DLLs in the prefix, WINEDLLOVERRIDES gains
+     *  xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0,xinputuap=n,b (a user's own entry for any of
+     *  them is kept). An XInput DLL the game ships in its own folder would load instead of ours, so that
+     *  name gets Wine's builtin (=b), or, with the per-game "use Direct XInput over the game's own DLL"
+     *  extra, the game's copy is moved aside for the session. */
+    private void applyBannerinXInputEnv(EnvVars envVars) {
+        try {
+            com.winlator.cmod.core.BannerinXInput.Result sync = bxinputSync;
+            if (sync == null) return;
+            if (!sync.on) {
+                if (sync.detail != null) Log.i("XServerDisplayActivity", "Direct XInput (BANNERIN) off: " + sync.detail);
+                return;
+            }
+            StringBuilder line = new StringBuilder("Direct XInput (BANNERIN) on: ")
+                    .append(sync.detail != null ? sync.detail : "dlls not installed");
+            if (sync.installed) {
+                String before = envVars.has("WINEDLLOVERRIDES") ? envVars.get("WINEDLLOVERRIDES") : "";
+                java.util.Map<String, String> userNamed = com.winlator.cmod.core.GameXInputDlls.named(before);
+                java.util.Map<String, File> shipped = com.winlator.cmod.core.GameXInputDlls.findShipped(
+                        gameExeFolders(), com.winlator.cmod.core.BannerinXInput.bundledShas(this));
+                boolean overGame = shortcut != null
+                        && "1".equals(shortcut.getExtra(com.winlator.cmod.core.GameXInputDlls.EXTRA_OVER_GAME));
+                java.util.Set<String> builtin = new java.util.LinkedHashSet<>();
+                java.util.List<String> notes = new ArrayList<>();
+                for (java.util.Map.Entry<String, File> e : shipped.entrySet()) {
+                    String dll = e.getKey();
+                    if (userNamed.containsKey(dll)) {
+                        notes.add("the game ships " + e.getValue().getName() + "; yours kept (" + dll + "="
+                                + userNamed.get(dll) + ")");
+                        continue;
+                    }
+                    if (overGame && com.winlator.cmod.core.GameXInputDlls.moveAside(gameXInputManifest(), e.getValue(), notes))
+                        continue;
+                    builtin.add(dll);
+                    notes.add("the game ships " + e.getValue().getName() + ": Wine's builtin " + dll + " for it (=b)");
+                }
+                com.winlator.cmod.core.GameXInputDlls.Overrides o =
+                        com.winlator.cmod.core.GameXInputDlls.overrides(before, builtin);
+                if (!o.value.equals(before)) envVars.put("WINEDLLOVERRIDES", o.value);
+                line.append("; WINEDLLOVERRIDES=").append(o.value);
+                if (!o.kept.isEmpty()) line.append(" (yours kept for ").append(String.join(",", o.kept)).append(")");
+                for (String n : notes) line.append("; ").append(n);
+            } else {
+                line.append("; no override, Wine's builtin xinput stays in use");
+            }
+            Log.i("XServerDisplayActivity", line.toString());
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "Direct XInput (BANNERIN) environment failed", t);
+        }
+    }
+
+    /** Where GameXInputDlls records the game xinput DLLs it moved aside (app files, survives the session). */
+    private File gameXInputManifest() {
+        return new File(getFilesDir(), com.winlator.cmod.core.GameXInputDlls.MANIFEST_NAME);
+    }
+
+    /** The folder of the game's executable, for the shipped-XInput-DLL check (empty for .lnk shortcuts). */
+    private java.util.List<File> gameExeFolders() {
+        java.util.List<File> dirs = new ArrayList<>();
+        try {
+            if (shortcut == null || container == null || shortcut.path == null || shortcut.path.endsWith(".lnk"))
+                return dirs;
+            String path = shortcut.path.trim().replace("\"", "");
+            int slash = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'));
+            if (slash < 0) return dirs;
+            String winDir = path.substring(0, slash);
+            if (winDir.length() < 2 || winDir.charAt(1) != ':') return dirs;
+            String letter = winDir.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+            String rel = winDir.substring(2).replace('\\', '/');
+            while (rel.startsWith("/")) rel = rel.substring(1);
+            String root = null;
+            if (letter.equals("C")) {
+                root = new File(container.getRootDir(), ".wine/drive_c").getAbsolutePath();
+            } else {
+                for (String[] drive : container.drivesIterator()) {
+                    if (drive[0].equalsIgnoreCase(letter)) { root = drive[1]; break; }
+                }
+                if (root == null && letter.equals("Z")) {
+                    File imagefsRoot = container.getRootDir().getParentFile() != null
+                            ? container.getRootDir().getParentFile().getParentFile() : null;
+                    if (imagefsRoot != null) root = imagefsRoot.getAbsolutePath();
+                }
+            }
+            if (root == null) return dirs;
+            File dir = rel.isEmpty() ? new File(root) : new File(root, rel);
+            if (dir.isDirectory()) dirs.add(dir);
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "game folder for the xinput check", t);
+        }
+        return dirs;
     }
 
     private void setupXEnvironment() throws PackageManager.NameNotFoundException {
@@ -1339,7 +2472,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         if (exiting.get()) return;
         com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
+        applyBannerinXInputEnv(envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
+        // Direct XInput's mode/flags for BANNERIN's control block (the launcher writes it with the
+        // slots' identity before the guest starts).
+        com.winlator.cmod.core.BannerinXInput.LaunchControl bxControl =
+                com.winlator.cmod.core.BannerinXInput.launchControlMode(bxinputSync, false);
+        guestProgramLauncherComponent.setBannerinLaunchControl(bxControl.xinputMode, bxControl.xinputFlags);
         guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
 
         environment.addComponent(guestProgramLauncherComponent);
@@ -1348,6 +2487,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (devInputDir.exists() || devInputDir.mkdirs()) {
 
         }
+
+        // Player slots (ported from Bannerlator): push the per-game/container manual pins first, then
+        // seat every connected controller and the on-screen pad BEFORE Wine boots, so games that only
+        // enumerate controllers at startup see them, each on its remembered player slot.
+        winHandler.setManualSlotOverrides(WinHandler.parseSlotOverridesJson(resolvedControllerSlotOverridesJson()));
+        winHandler.preAssignConnectedControllers();
+        seatOnScreenPadBeforeBoot();
+        Log.i("XServerDisplayActivity", "Controller slots held at boot: " + winHandler.getUsedSlotsSnapshot());
 
         if (exiting.get()) return;
         environment.startEnvironmentComponents();
@@ -1706,6 +2853,22 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (btSubVibration != null) {
             btSubVibration.setOnClickListener(v -> {
                 showVibrationDialog();
+                drawerLayout.closeDrawers();
+            });
+        }
+
+        View btSubPlayers = findViewById(R.id.BTSubPlayers);
+        if (btSubPlayers != null) {
+            btSubPlayers.setOnClickListener(v -> {
+                showPlayersDialog();
+                drawerLayout.closeDrawers();
+            });
+        }
+
+        View btSubGyro = findViewById(R.id.BTSubGyro);
+        if (btSubGyro != null) {
+            btSubGyro.setOnClickListener(v -> {
+                showGyroDialog();
                 drawerLayout.closeDrawers();
             });
         }
@@ -3358,6 +4521,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
         boolean handledByWinHandler = false;
         boolean handledByTouchpadView = false;
+        if (controllerTestActive && controllerTestMotion(event)) return true;
 
         if (winHandler != null) {
             handledByWinHandler = winHandler.onGenericMotionEvent(event);
@@ -3391,8 +4555,146 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 && ExternalController.isControllerKeyEvent(event);
     }
 
+    // Android batches joystick motion and hands it over once per display frame. Games want each stick
+    // sample as soon as it arrives, so ask for unbatched delivery (Android 11+): up to a frame less
+    // latency on analog input. Buttons are key events and were never batched.
+    private void requestUnbufferedControllerInput() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        try {
+            View decor = getWindow().getDecorView();
+            decor.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+            if (xServerView != null) xServerView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "Unbuffered controller dispatch unavailable", t);
+        }
+    }
+
+    // ---- Menu button + controller test (ported from Bannerlator) ----
+
+    static final String PREF_MENU_BUTTON = "controller_menu_button_keycode";
+    private static final int[] MENU_BUTTON_KEYCODES = {0, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START,
+            KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR};
+    private boolean menuButtonHeld = false;
+
+    private int menuButtonKeyCode() {
+        return preferences != null ? preferences.getInt(PREF_MENU_BUTTON, 0) : 0;
+    }
+
+    /** An extra controller button chosen by the user also toggles the in-game menu (Guide/Home/Back
+     *  always do). The button is then not passed to the game. */
+    private boolean menuButtonEvent(KeyEvent event) {
+        int kc = event.getKeyCode();
+        int menu = menuButtonKeyCode();
+        if (menu <= 0 || kc != menu || !ExternalController.isControllerKeyEvent(event)) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() > 0) return menuButtonHeld;
+            menuButtonHeld = true;
+            onBackPressed();
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP && menuButtonHeld) {
+            menuButtonHeld = false;
+            return true;
+        }
+        return false;
+    }
+
+    private volatile boolean controllerTestActive = false;
+    private TextView controllerTestText;
+    private final java.util.Map<Integer, ExternalController> controllerTestPads = new java.util.HashMap<>();
+    private static final String[] TEST_BUTTON_NAMES = {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT"};
+
+    /** Live view of what each controller sends. While it is open, controller input goes only here,
+     *  never to the game. */
+    private void showControllerTestDialog() {
+        if (winHandler != null) winHandler.releaseAllControllerInputs();
+        controllerTestPads.clear();
+        controllerTestText = new TextView(this);
+        controllerTestText.setTypeface(android.graphics.Typeface.MONOSPACE);
+        controllerTestText.setTextColor(0xFFFFFFFF);
+        controllerTestText.setPadding(uiDp(20), uiDp(12), uiDp(20), uiDp(12));
+        controllerTestText.setText(R.string.controller_test_hint);
+        controllerTestActive = true;
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.controller_test)
+                .setView(controllerTestText)
+                .setPositiveButton(R.string.ok, null)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            controllerTestActive = false;
+            controllerTestText = null;
+            controllerTestPads.clear();
+            if (winHandler != null) winHandler.releaseAllControllerInputs();
+        });
+        // The dialog window gets the pad's key events first; route them to the test view.
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (!ExternalController.isControllerKeyEvent(event)) return false;
+            if (keyCode == KeyEvent.KEYCODE_BACK) return false; // Back closes the test
+            controllerTestKey(event);
+            return true;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().getDecorView().setOnGenericMotionListener((v, event) -> controllerTestMotion(event));
+        }
+    }
+
+    private ExternalController controllerTestPad(int deviceId) {
+        ExternalController pad = controllerTestPads.get(deviceId);
+        if (pad == null) {
+            pad = ExternalController.getController(deviceId);
+            if (pad != null) controllerTestPads.put(deviceId, pad);
+        }
+        return pad;
+    }
+
+    private boolean controllerTestKey(KeyEvent event) {
+        ExternalController pad = controllerTestPad(event.getDeviceId());
+        if (pad == null) return false;
+        if (event.getRepeatCount() == 0) pad.updateStateFromKeyEvent(event);
+        renderControllerTest(pad);
+        return true;
+    }
+
+    private boolean controllerTestMotion(MotionEvent event) {
+        if (!ExternalController.isJoystickDevice(event)) return false;
+        ExternalController pad = controllerTestPad(event.getDeviceId());
+        if (pad == null) return false;
+        pad.updateStateFromMotionEvent(event);
+        renderControllerTest(pad);
+        return true;
+    }
+
+    private void renderControllerTest(ExternalController pad) {
+        TextView tv = controllerTestText;
+        if (tv == null) return;
+        GamepadState st = pad.state;
+        StringBuilder pressed = new StringBuilder();
+        for (int i = 0; i < TEST_BUTTON_NAMES.length; i++)
+            if (st.isPressed(i)) pressed.append(TEST_BUTTON_NAMES[i]).append(' ');
+        String[] dirs = {"Up", "Right", "Down", "Left"};
+        for (int i = 0; i < 4; i++) if (st.dpad[i]) pressed.append("D-").append(dirs[i]).append(' ');
+        java.util.Locale l = java.util.Locale.US;
+        StringBuilder sb = new StringBuilder();
+        sb.append(pad.getName()).append('\n');
+        int slot = -1;
+        if (winHandler != null) {
+            for (WinHandler.PlayerSlotInfo info : winHandler.getPlayerSlotAssignments())
+                if (pad.getId() != null && pad.getId().equals(info.descriptor)) { slot = info.currentSlot; break; }
+        }
+        sb.append(slot >= 0 ? getString(R.string.players_now_player, slot + 1) : getString(R.string.players_now_none)).append("\n\n");
+        sb.append(String.format(l, "Left stick   X %+.2f  Y %+.2f%n", st.thumbLX, st.thumbLY));
+        sb.append(String.format(l, "Right stick  X %+.2f  Y %+.2f%n", st.thumbRX, st.thumbRY));
+        sb.append(String.format(l, "Triggers     L %.2f   R %.2f%n%n", st.triggerL, st.triggerR));
+        sb.append(pressed.length() > 0 ? pressed.toString().trim() : "\u2014");
+        tv.setText(sb.toString());
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (controllerTestActive && ExternalController.isControllerKeyEvent(event) && controllerTestKey(event))
+            return true;
+        if (menuButtonEvent(event)) return true;
         if (isSidebarKey(event)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
                 onBackPressed();
@@ -3831,6 +5133,34 @@ public class XServerDisplayActivity extends AppCompatActivity {
         return getHudMode() != 0;
     }
 
+    // ---- BANNERIN stick pacing (ported from Bannerlator) -----------------------------------------
+    // Readers in auto pacing (the default) send one stick-only update per game frame, so a game that
+    // takes one input report per rendered frame never falls behind. They need the game's frame rate
+    // whether or not a HUD is shown: the frame feed follows the HUD's window when it has one, else the
+    // focused application window (checked at most twice a second). Without frames (menus, the native
+    // X11 path) the readers use a fixed 60 Hz.
+    private volatile int padFeedWindowId = -1;
+    private long padFeedBindTryMs;
+
+    private void feedPadFrame(Window window) {
+        if (window == null) return;
+        int bound = frameRatingWindowId != -1 ? frameRatingWindowId : padFeedWindowId;
+        if (bound == -1) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - padFeedBindTryMs < 500) return;
+            padFeedBindTryMs = now;
+            try {
+                Window focused = xServer.windowManager.getFocusedWindow();
+                if (focused == null || focused.id != window.id || !window.isApplicationWindow()) return;
+            } catch (Exception e) {
+                return;
+            }
+            padFeedWindowId = bound = window.id;
+        }
+        if (window.id != bound) return;
+        com.winlator.cmod.inputcontrols.BannerinWriter.onGameFrame();
+    }
+
     public void updateFrameRating(Window window) {
         if (window == null || frameRatingWindowId != window.id) return;
         if (classicHud != null) classicHud.update();
@@ -3860,6 +5190,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private void changeFrameRatingVisibility(Window window, Property property) {
 
         String propName = (property != null) ? property.nameAsString() : null;
+
+        // BANNERIN frame feed: prefer the window the game renders into (it carries _MESA_DRV), and
+        // forget a window that goes away.
+        if (property != null) {
+            if (propName.contains("_MESA_DRV")) padFeedWindowId = window.id;
+        } else if (window.id == padFeedWindowId) {
+            padFeedWindowId = -1;
+        }
 
         if (property != null) {
             if (activeRendererWindowId == -1 && propName.contains("_MESA_DRV")) {

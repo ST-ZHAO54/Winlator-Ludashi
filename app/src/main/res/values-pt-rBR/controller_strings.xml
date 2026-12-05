@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gyroscope">Giroscópio</string>
+    <string name="gyro_enable">Ativar mira por giroscópio</string>
+    <string name="gyro_target">Saída do giroscópio</string>
+    <string name="gyro_mode">Modo do giroscópio</string>
+    <string name="gyro_activator">Botão ativador</string>
+    <string name="gyro_activation_mode">Ativação</string>
+    <string name="gyro_sensitivity">Sensibilidade</string>
+    <string name="gyro_deadzone">Zona morta</string>
+    <string name="gyro_smoothing">Suavização</string>
+    <string name="gyro_invert_x">Inverter horizontal</string>
+    <string name="gyro_invert_y">Inverter vertical</string>
+    <string name="gyro_recenter">Recentralizar (modo inclinação)</string>
+    <string name="gyro_recentered">Giroscópio recentralizado</string>
+    <string name="gyro_calibrate">Calibrar (deixe o aparelho parado e na horizontal)</string>
+    <string name="gyro_calibrating">Calibrando… mantenha o aparelho parado</string>
+    <string name="gyro_calibrated">Calibração: concluída</string>
+    <string name="gyro_not_calibrated">Calibração: não calibrado</string>
+    <string name="gyro_calibration_moved">Falha na calibração: o aparelho se moveu. Tente novamente.</string>
+    <string name="gyro_calibration_failed">Falha na calibração: sem dados do giroscópio.</string>
+    <string name="gyro_clear_calibration">Limpar calibração</string>
+    <string name="gyro_not_available">Este aparelho não tem giroscópio nem sensor de rotação.</string>
+    <string name="gyro_hint">Velocidade: o analógico segue a rapidez com que você gira o aparelho e volta ao centro ao parar. Inclinação: o analógico segue o ângulo do aparelho (apenas analógicos). Zona morta e suavização são salvas por contêiner; o resto por jogo.</string>
+
+    <string-array name="gyro_target_entries">
+        <item>Analógico direito</item>
+        <item>Analógico esquerdo</item>
+        <item>Mouse</item>
+    </string-array>
+    <string-array name="gyro_mode_entries">
+        <item>Velocidade (giro)</item>
+        <item>Inclinação (orientação)</item>
+    </string-array>
+    <string-array name="gyro_activator_entries">
+        <item>Segurar L1 / LB</item>
+        <item>Segurar L2 / LT</item>
+        <item>Segurar R1 / RB</item>
+        <item>Segurar R3 (clique do analógico direito)</item>
+        <item>Sempre ativo</item>
+    </string-array>
+    <string-array name="gyro_activation_mode_entries">
+        <item>Segurar</item>
+        <item>Alternar (toque liga / toque desliga)</item>
+    </string-array>
+
+    <string name="vibration_master">Vibração do controle</string>
+    <string name="vibration_mode">Vibrar</string>
+    <string name="vibration_motors">Motores de vibração</string>
+    <string name="vibration_intensity">Intensidade</string>
+    <string name="vibration_slots">Jogadores</string>
+    <string name="vibration_test">Testar</string>
+    <string name="vibration_hint">Modo, motores e intensidade são salvos para este jogo (ou para o contêiner quando não iniciado por atalho). "Único" usa só um motor, o que ajuda controles portáteis cujos analógicos ficam lentos ao vibrar.</string>
+    <string-array name="vibration_mode_entries">
+        <item>Desligado</item>
+        <item>Controle</item>
+        <item>Celular</item>
+        <item>Controle + celular</item>
+    </string-array>
+    <string-array name="vibration_motors_entries">
+        <item>Ambos (como no PC)</item>
+        <item>Único</item>
+    </string-array>
+    <string name="players">Jogadores</string>
+    <string name="players_none">Nenhum controle detectado.</string>
+    <string name="players_now_player">agora Jogador %1$d</string>
+    <string name="players_now_none">sem slot</string>
+    <string name="players_on_screen">Controles na tela</string>
+    <string name="players_identify">Identificar</string>
+    <string name="players_on_screen_mode">Quando um controle conecta enquanto os controles na tela são o Jogador 1</string>
+    <string name="players_auto_hide">Ocultar controles na tela enquanto um controle for o Jogador 1</string>
+    <string name="players_reset_input">Redefinir entrada dos controles</string>
+    <string name="players_hint">As atribuições são salvas para este jogo (ou contêiner) e aplicadas antes do Wine iniciar. Auto mantém cada controle no mesmo jogador ao reconectar.</string>
+    <string-array name="players_slot_entries">
+        <item>Auto</item>
+        <item>Jogador 1</item>
+        <item>Jogador 2</item>
+        <item>Jogador 3</item>
+        <item>Jogador 4</item>
+        <item>Ignorar</item>
+    </string-array>
+    <string-array name="players_on_screen_mode_entries">
+        <item>Manter: o controle vira o próximo jogador livre</item>
+        <item>Ceder: o controle vira o Jogador 1</item>
+        <item>Compartilhar: ambos controlam o Jogador 1</item>
+    </string-array>
+    <string name="controller_menu_button">Botão extra de menu (Guide/Home/Voltar sempre abrem o menu)</string>
+    <string name="controller_test">Testar controles</string>
+    <string name="controller_test_hint">Pressione os botões e mova os analógicos. Enquanto esta janela estiver aberta, a entrada do controle não chega ao jogo.</string>
+    <string name="controller_buttons_tab">Botões</string>
+    <string name="controller_settings">Controle</string>
+    <string-array name="controller_menu_button_entries">
+        <item>Nenhum</item>
+        <item>Select / View</item>
+        <item>Start / Menu</item>
+        <item>Clique do analógico esquerdo (L3)</item>
+        <item>Clique do analógico direito (R3)</item>
+    </string-array>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_add_stores">Stores</string>
+    <string name="library_add_file_manager">File Manager</string>
+    <string name="android_games_add">Android game or app</string>
+    <string name="android_games_title">Add Android games and apps</string>
+    <string name="android_games_search">Search installed apps</string>
+    <string name="android_games_games">Games</string>
+    <string name="android_games_all_apps">All apps</string>
+    <string name="android_games_loading">Reading installed apps…</string>
+    <string name="android_games_count_games">%1$d games found (apps Android marks as games)</string>
+    <string name="android_games_count_apps">%1$d apps installed</string>
+    <string name="android_games_try_all">Some games don\'t tell Android they are games. Try All apps.</string>
+    <string name="android_games_already_added">Already in the library</string>
+    <string name="android_games_add_n">Add %1$d</string>
+    <string name="android_games_adding">Adding…</string>
+    <string name="android_games_added">Added %1$d to the library</string>
+    <string name="android_games_not_installed">%1$s isn\'t installed anymore</string>
+    <string name="android_games_launch_failed">Couldn\'t open %1$s</string>
+    <string name="android_games_unsupported">This option isn\'t available for Android apps. Long-press opens the app\'s Android settings.</string>
+    <string name="android_games_remove_title">Remove from library?</string>
+    <string name="android_games_remove_help">The app stays installed on this device.</string>
+</resources>

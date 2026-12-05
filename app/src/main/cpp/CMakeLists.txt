@@ -84,10 +84,19 @@ add_library(fakeinput SHARED
 
 target_compile_options(fakeinput PRIVATE -Wall -Wextra -fvisibility=hidden)
 
+# BANNERIN, the controller-input transport (Rust, bannerin/; ported from Bannerlator): the guest
+# reader is a static library with a plain C ABI (bannerin/include/bannerin.h) that depends on
+# libc/libdl/pthread only, linked with --exclude-libs so none of its symbols is exported from the
+# preloaded library. The same cargo build produces libbannerin.so, the app-side JNI writer.
+add_subdirectory(bannerin)
+
 target_link_libraries(fakeinput
         log
         dl
+        bannerin_guest
 )
+target_link_options(fakeinput PRIVATE "-Wl,--exclude-libs,libbannerin_guest.a")
+add_dependencies(fakeinput bannerin_rust_build)
 
 # Keep the Pypetto DisplayX/EGL target above untouched.  The optional Vulkan
 # renderer is a separate JNI library so selecting it cannot change the native

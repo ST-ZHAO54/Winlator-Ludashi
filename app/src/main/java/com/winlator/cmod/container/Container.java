@@ -1,5 +1,7 @@
 package com.winlator.cmod.container;
 
+import com.winlator.cmod.core.RumbleMotors;
+
 import android.os.Environment;
 
 import com.winlator.cmod.box64.Box64Preset;
@@ -469,6 +471,322 @@ public class Container {
             else extraData.remove(name);
         }
         catch (JSONException e) {}
+    }
+
+    // ---- BANNERIN controller transport settings (ported from Bannerlator, GPL-3.0) ----------------
+    // Stored in extraData so an untouched container keeps its file unchanged.
+
+    // Controller identity (core.ControllerIdentity): what the virtual pads say they are to a Wine game
+    // (FAKE_EVDEV_IDENTITY at launch). Absent = Generic, the identity every container had before.
+    public String getControllerIdentity() {
+        String v = com.winlator.cmod.core.ControllerIdentity.normalize(
+                getExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA, ""));
+        return v != null ? v : com.winlator.cmod.core.ControllerIdentity.GENERIC;
+    }
+
+    public void setControllerIdentity(String identity) {
+        String v = com.winlator.cmod.core.ControllerIdentity.normalize(identity);
+        putExtra(com.winlator.cmod.core.ControllerIdentity.EXTRA,
+                v == null || v.equals(com.winlator.cmod.core.ControllerIdentity.GENERIC) ? null : v);
+    }
+
+    // Direct XInput (core.BannerinXInput): the BANNERIN-XInput DLLs in this prefix. Default off.
+    public boolean isBannerinXInput() {
+        return "1".equals(getExtra("bannerinXInput", "0"));
+    }
+
+    public void setBannerinXInput(boolean on) {
+        putExtra("bannerinXInput", on ? "1" : null);
+    }
+
+    // "Allow in-game switching" of the XInput source: our DLLs go into the prefix either way, beside
+    // Wine's own xinput1_4 (the forward target), so Direct XInput can be turned on or off mid-game.
+    // Default off in Ludashi, so a container that never enables Direct XInput keeps Wine's XInput
+    // DLLs untouched.
+    public boolean isBannerinXInputSwitching() {
+        return "1".equals(getExtra("bannerinXInputSwitching", "0"));
+    }
+
+    public void setBannerinXInputSwitching(boolean on) {
+        putExtra("bannerinXInputSwitching", on ? "1" : null);
+    }
+
+    // Controller vibration (PC-accurate dual-motor rumble), per-container — ported from Bannerlator (GPL-3.0). Mode gates WHERE rumble
+    // goes: 0=Off 1=Controller(default, matches the pre-existing hardcoded behavior) 2=Device(phone)
+    // 3=Both. Intensity (0..100) scales amplitude on top of the master/per-slot toggles in WinHandler.
+    // Both are also live-tunable from the in-game drawer (WinHandler.setVibrationTuning), which is why
+    // these getters clamp/validate exactly like isLsfgPerformanceMode/getFrameGenMultiplier above.
+    public static final int VIBRATION_MODE_OFF = 0;
+    public static final int VIBRATION_MODE_CONTROLLER = 1;
+    public static final int VIBRATION_MODE_DEVICE = 2;
+    public static final int VIBRATION_MODE_BOTH = 3;
+    public static final int VIBRATION_MODE_DEFAULT = VIBRATION_MODE_CONTROLLER;
+    public static final int VIBRATION_INTENSITY_DEFAULT = 100;
+
+    public int getVibrationMode() {
+        try {
+            int m = Integer.parseInt(getExtra("vibrationMode", String.valueOf(VIBRATION_MODE_DEFAULT)));
+            return (m < VIBRATION_MODE_OFF || m > VIBRATION_MODE_BOTH) ? VIBRATION_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return VIBRATION_MODE_DEFAULT;
+        }
+    }
+
+    public void setVibrationMode(int mode) {
+        putExtra("vibrationMode", String.valueOf(mode));
+    }
+
+    public int getVibrationIntensity() {
+        try {
+            int v = Integer.parseInt(getExtra("vibrationIntensity", String.valueOf(VIBRATION_INTENSITY_DEFAULT)));
+            return (v < 0 || v > 100) ? VIBRATION_INTENSITY_DEFAULT : v;
+        }
+        catch (NumberFormatException e) {
+            return VIBRATION_INTENSITY_DEFAULT;
+        }
+    }
+
+    public void setVibrationIntensity(int intensity) {
+        putExtra("vibrationIntensity", String.valueOf(intensity));
+    }
+
+    // Rumble motors (core.RumbleMotors): Both (0, PC-accurate) or Single (1, the game's strong and weak
+    // requests on one motor). A container with no value of its own follows the device default
+    // (Single on an AYANEO Pocket FIT with its built-in pad, Both elsewhere), so the default is never
+    // baked into a container that didn't choose. Live-tunable from the in-game drawer like the mode above.
+    public int getRumbleMotors() {
+        Integer motors = RumbleMotors.parse(getExtra(RumbleMotors.EXTRA, ""));
+        return motors != null ? motors : RumbleMotors.deviceDefault();
+    }
+
+    /** True when this container chose Both/Single itself (false = it follows the device default). */
+    public boolean hasRumbleMotors() {
+        return RumbleMotors.parse(getExtra(RumbleMotors.EXTRA, "")) != null;
+    }
+
+    public void setRumbleMotors(int motors) {
+        putExtra(RumbleMotors.EXTRA, String.valueOf(RumbleMotors.sanitize(motors)));
+    }
+
+    // Manual controller slot overrides (in-game "Players" sub-tab), per-container. Stored as a raw
+    // JSON object string mapping a stable device descriptor -> desired slot: 0..3 pins the device to
+    // that XInput player slot, WinHandler.SLOT_IGNORE (-2) means "never take a slot", and a missing
+    // key = auto (FCFS). The on-screen pad uses the WinHandler.OSC_DESCRIPTOR sentinel as its key.
+    // Kept as an opaque string here (same discipline as getFPSCounterConfig): XServerDisplayActivity
+    // parses it into a Map for WinHandler.setManualSlotOverrides and writes edits back through here.
+    public String getControllerSlotOverrides() {
+        return getExtra("controllerSlotOverrides", "{}");
+    }
+
+    public void setControllerSlotOverrides(String json) {
+        putExtra("controllerSlotOverrides", json == null || json.isEmpty() ? "{}" : json);
+    }
+
+    // On-screen-controls vs physical-pad priority, per-container. Mirrors the WinHandler.ON_SCREEN_MODE_*
+    // constants (duplicated here for the same reason VIBRATION_MODE_* is — the editor VM shouldn't import
+    // winhandler). KEEP = the historical behavior: the on-screen pad keeps whatever slot it
+    // holds, so a pad hot-plugged mid-game lands on the next free player. YIELD = a pad connecting while
+    // the on-screen pad holds Player 1 promotes to Player 1 (on-screen steps up to the next free slot).
+    // SHARE (default) = that pad co-occupies the on-screen pad's slot (both drive that player, merged), so
+    // a controller connected mid-game drives Player 1 at once. Resolved (shortcut-override-else-container)
+    // and pushed to WinHandler at launch (XServerDisplayActivity.setupUI).
+    public static final int ON_SCREEN_MODE_KEEP = 0;
+    public static final int ON_SCREEN_MODE_YIELD = 1;
+    public static final int ON_SCREEN_MODE_SHARE = 2;
+    public static final int ON_SCREEN_MODE_DEFAULT = ON_SCREEN_MODE_SHARE;
+
+    public int getOnScreenControllerMode() {
+        try {
+            int m = Integer.parseInt(getExtra("onScreenControllerMode", String.valueOf(ON_SCREEN_MODE_DEFAULT)));
+            return (m < ON_SCREEN_MODE_KEEP || m > ON_SCREEN_MODE_SHARE) ? ON_SCREEN_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return ON_SCREEN_MODE_DEFAULT;
+        }
+    }
+
+    public void setOnScreenControllerMode(int mode) {
+        putExtra("onScreenControllerMode", String.valueOf(mode));
+    }
+
+    // Auto-hide the on-screen touch controls when a physical controller takes over the on-screen pad's
+    // player slot (issue #333). Per-container, resolved shortcut-override-else-container and applied live
+    // at launch + on hot-plug. The container-level fallback is FALSE so existing containers are unchanged;
+    // the in-game Players dialog turns it on. Stored as "1"/"0" in extraData (matches the shortcut
+    // "exclusiveXInput"/"inputType" extra convention that XServerDisplayActivity reads with equals("1")).
+    public static final boolean AUTO_HIDE_CONTROLS_ON_PAD_DEFAULT = false;
+
+    public boolean isAutoHideControlsOnPad() {
+        return getExtra("autoHideControlsOnPad", AUTO_HIDE_CONTROLS_ON_PAD_DEFAULT ? "1" : "0").equals("1");
+    }
+
+    public void setAutoHideControlsOnPad(boolean enabled) {
+        putExtra("autoHideControlsOnPad", enabled ? "1" : "0");
+    }
+
+    // Gyro (motion aim), per-container — ported from Bannerlator (GPL-3.0). Mirrors the
+    // WinHandler.GYRO_* constants so settings code can talk about targets/activators without
+    // importing winhandler. Enabled/target/sensitivity/activator/invert
+    // are ALSO per-game (the shortcut extra of the same name wins — see XServerDisplayActivity);
+    // deadzone/smoothing are container-only, they describe the hand/device, not the game.
+    // NOTE: the calibration bias is deliberately NOT here — it's a physical property of this phone's
+    // IMU and stays a global pref, so a container copy or an imported config can't carry someone
+    // else's sensor zero. The clamps below match the WinHandler setters exactly, so a hand-edited
+    // container JSON can't push e.g. smoothing >= 1.0 and make the low-pass diverge.
+    public static final int GYRO_TARGET_RIGHT_STICK = 0;
+    public static final int GYRO_TARGET_LEFT_STICK = 1;
+    public static final int GYRO_TARGET_MOUSE = 2;
+    public static final int GYRO_ACTIVATOR_L1 = 0;
+    public static final int GYRO_ACTIVATOR_L2 = 1;
+    public static final int GYRO_ACTIVATOR_R1 = 2;
+    public static final int GYRO_ACTIVATOR_R3 = 3;
+    public static final int GYRO_ACTIVATOR_ALWAYS = 4;
+    public static final int GYRO_ACTIVATION_HOLD = 0;
+    public static final int GYRO_ACTIVATION_TOGGLE = 1;
+    // How the tilt is read. RATE = the shipped behaviour (angular velocity -> stick deflection, the
+    // stick recentres the moment you stop moving). ORIENTATION = "tilt to aim": the stick follows the
+    // ANGLE you're holding the device at, so a held tilt keeps the stick deflected.
+    public static final int GYRO_MODE_RATE = 0;
+    public static final int GYRO_MODE_ORIENTATION = 1;
+
+    // OFF by default: motion aim is a deliberate choice, turned on from the in-game sidebar
+    // (Input -> Gyroscope), not something a container should start doing on its own.
+    public static final boolean GYRO_ENABLED_DEFAULT = false;
+    public static final int GYRO_TARGET_DEFAULT = GYRO_TARGET_RIGHT_STICK;
+    public static final float GYRO_DEADZONE_DEFAULT = 0.05f;
+    public static final float GYRO_SENSITIVITY_DEFAULT = 2.0f;
+    public static final float GYRO_SMOOTHING_DEFAULT = 0.5f;
+    public static final int GYRO_ACTIVATOR_DEFAULT = GYRO_ACTIVATOR_L1;
+    // HOLD is the default on purpose: it's what the gyro has always done, so an existing container
+    // that has never seen this key behaves exactly as before.
+    public static final int GYRO_ACTIVATION_MODE_DEFAULT = GYRO_ACTIVATION_HOLD;
+    // RATE for the same reason HOLD is the activation default: it's what the gyro has always done, so
+    // a container that has never seen this key behaves exactly as it did before tilt-to-aim existed.
+    public static final int GYRO_MODE_DEFAULT = GYRO_MODE_RATE;
+    public static final boolean GYRO_INVERT_X_DEFAULT = false;
+    public static final boolean GYRO_INVERT_Y_DEFAULT = false;
+
+    public boolean isGyroEnabled() {
+        return getExtra("gyroEnabled", GYRO_ENABLED_DEFAULT ? "1" : "0").equals("1");
+    }
+
+    public void setGyroEnabled(boolean enabled) {
+        putExtra("gyroEnabled", enabled ? "1" : "0");
+    }
+
+    public int getGyroMode() {
+        try {
+            int m = Integer.parseInt(getExtra("gyroMode", String.valueOf(GYRO_MODE_DEFAULT)));
+            return (m < GYRO_MODE_RATE || m > GYRO_MODE_ORIENTATION) ? GYRO_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return GYRO_MODE_DEFAULT;
+        }
+    }
+
+    public void setGyroMode(int mode) {
+        putExtra("gyroMode", String.valueOf(mode));
+    }
+
+    public int getGyroTarget() {
+        try {
+            int t = Integer.parseInt(getExtra("gyroTarget", String.valueOf(GYRO_TARGET_DEFAULT)));
+            return (t < GYRO_TARGET_RIGHT_STICK || t > GYRO_TARGET_MOUSE) ? GYRO_TARGET_DEFAULT : t;
+        }
+        catch (NumberFormatException e) {
+            return GYRO_TARGET_DEFAULT;
+        }
+    }
+
+    public void setGyroTarget(int target) {
+        putExtra("gyroTarget", String.valueOf(target));
+    }
+
+    public int getGyroActivator() {
+        try {
+            int a = Integer.parseInt(getExtra("gyroActivator", String.valueOf(GYRO_ACTIVATOR_DEFAULT)));
+            return (a < GYRO_ACTIVATOR_L1 || a > GYRO_ACTIVATOR_ALWAYS) ? GYRO_ACTIVATOR_DEFAULT : a;
+        }
+        catch (NumberFormatException e) {
+            return GYRO_ACTIVATOR_DEFAULT;
+        }
+    }
+
+    public void setGyroActivator(int activator) {
+        putExtra("gyroActivator", String.valueOf(activator));
+    }
+
+    public int getGyroActivationMode() {
+        try {
+            int m = Integer.parseInt(getExtra("gyroActivationMode", String.valueOf(GYRO_ACTIVATION_MODE_DEFAULT)));
+            return (m < GYRO_ACTIVATION_HOLD || m > GYRO_ACTIVATION_TOGGLE) ? GYRO_ACTIVATION_MODE_DEFAULT : m;
+        }
+        catch (NumberFormatException e) {
+            return GYRO_ACTIVATION_MODE_DEFAULT;
+        }
+    }
+
+    public void setGyroActivationMode(int activationMode) {
+        putExtra("gyroActivationMode", String.valueOf(activationMode));
+    }
+
+    public float getGyroSensitivity() {
+        try {
+            float v = Float.parseFloat(getExtra("gyroSensitivity", String.valueOf(GYRO_SENSITIVITY_DEFAULT)));
+            return Math.min(10.0f, Math.max(0.1f, v));
+        }
+        catch (NumberFormatException e) {
+            return GYRO_SENSITIVITY_DEFAULT;
+        }
+    }
+
+    public void setGyroSensitivity(float sensitivity) {
+        putExtra("gyroSensitivity", String.valueOf(Math.min(10.0f, Math.max(0.1f, sensitivity))));
+    }
+
+    public float getGyroDeadzone() {
+        try {
+            float v = Float.parseFloat(getExtra("gyroDeadzone", String.valueOf(GYRO_DEADZONE_DEFAULT)));
+            return Math.min(0.5f, Math.max(0.0f, v));
+        }
+        catch (NumberFormatException e) {
+            return GYRO_DEADZONE_DEFAULT;
+        }
+    }
+
+    public void setGyroDeadzone(float deadzone) {
+        putExtra("gyroDeadzone", String.valueOf(Math.min(0.5f, Math.max(0.0f, deadzone))));
+    }
+
+    public float getGyroSmoothing() {
+        try {
+            float v = Float.parseFloat(getExtra("gyroSmoothing", String.valueOf(GYRO_SMOOTHING_DEFAULT)));
+            return Math.min(0.95f, Math.max(0.0f, v));
+        }
+        catch (NumberFormatException e) {
+            return GYRO_SMOOTHING_DEFAULT;
+        }
+    }
+
+    public void setGyroSmoothing(float smoothing) {
+        putExtra("gyroSmoothing", String.valueOf(Math.min(0.95f, Math.max(0.0f, smoothing))));
+    }
+
+    public boolean isGyroInvertX() {
+        return getExtra("gyroInvertX", GYRO_INVERT_X_DEFAULT ? "1" : "0").equals("1");
+    }
+
+    public void setGyroInvertX(boolean invert) {
+        putExtra("gyroInvertX", invert ? "1" : "0");
+    }
+
+    public boolean isGyroInvertY() {
+        return getExtra("gyroInvertY", GYRO_INVERT_Y_DEFAULT ? "1" : "0").equals("1");
+    }
+
+    public void setGyroInvertY(boolean invert) {
+        putExtra("gyroInvertY", invert ? "1" : "0");
     }
 
     public String getWineVersion() {

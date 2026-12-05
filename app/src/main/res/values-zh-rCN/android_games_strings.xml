@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_add_stores">商店</string>
+    <string name="library_add_file_manager">文件管理器</string>
+    <string name="android_games_add">安卓游戏或应用</string>
+    <string name="android_games_title">添加安卓游戏和应用</string>
+    <string name="android_games_search">搜索已安装的应用</string>
+    <string name="android_games_games">游戏</string>
+    <string name="android_games_all_apps">所有应用</string>
+    <string name="android_games_loading">正在读取已安装的应用…</string>
+    <string name="android_games_count_games">找到 %1$d 个游戏(安卓标记为游戏的应用)</string>
+    <string name="android_games_count_apps">已安装 %1$d 个应用</string>
+    <string name="android_games_try_all">有些游戏没有向安卓声明自己是游戏,可以试试“所有应用”。</string>
+    <string name="android_games_already_added">已在游戏库中</string>
+    <string name="android_games_add_n">添加 %1$d 个</string>
+    <string name="android_games_adding">正在添加…</string>
+    <string name="android_games_added">已将 %1$d 个添加到游戏库</string>
+    <string name="android_games_not_installed">%1$s 已不再安装</string>
+    <string name="android_games_launch_failed">无法打开 %1$s</string>
+    <string name="android_games_unsupported">安卓应用不支持此选项。长按可打开该应用的安卓设置。</string>
+    <string name="android_games_remove_title">从游戏库中移除?</string>
+    <string name="android_games_remove_help">应用仍会保留在此设备上。</string>
+</resources>

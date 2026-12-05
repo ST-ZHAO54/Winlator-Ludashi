@@ -14,7 +14,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Device-level gyroscope zero-rate calibration.
+ * Device-level gyroscope zero-rate calibration. Ported from Bannerlator (GPL-3.0).
  *
  * Samples TYPE_GYROSCOPE while the device is held still, averages the residual rate and stores it as
  * a bias that WinHandler.updateGyroData() subtracts before anything else. Deliberately standalone

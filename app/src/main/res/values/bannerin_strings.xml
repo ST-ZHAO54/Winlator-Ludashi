@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BANNERIN pad settings, ported from Bannerlator (GPL-3.0). -->
+<resources>
+    <string name="pad_tab">Pad</string>
+    <string name="pad_identity">Controller type</string>
+    <string name="pad_identity_hint">What the controllers say they are to the game: some games pick their button icons or only accept certain pads. Changing it reconnects the controllers.</string>
+    <string name="pad_from_env">Set by an environment variable; change it there.</string>
+    <string name="pad_dinput_vibration">DirectInput vibration</string>
+    <string name="pad_dinput_vibration_hint">Lets DirectInput games (many racing and flight games) make the controller vibrate. Changing it reconnects the controllers.</string>
+    <string name="pad_stick_updates">Stick updates</string>
+    <string name="pad_stick_updates_hint">Auto sends at most one stick update per game frame, which keeps games that read one update per frame from lagging behind. Applies at once.</string>
+    <string-array name="pad_stick_mode_entries">
+        <item>Auto</item>
+        <item>Fixed</item>
+        <item>Unpaced</item>
+    </string-array>
+    <string name="pad_stick_rate_auto">Up to %d per second</string>
+    <string name="pad_stick_rate_fixed">%d per second</string>
+    <string name="pad_direct_xinput">Direct XInput</string>
+    <string name="pad_direct_xinput_hint">XInput games read the controller directly instead of through Wine\'s controller stack: no lost or late button presses. Applies from the next launch.</string>
+    <string name="pad_direct_xinput_missing">This build does not include the Direct XInput DLLs.</string>
+    <string name="pad_direct_xinput_active">Active in this session.</string>
+    <string name="pad_direct_xinput_inactive">Not active in this session.</string>
+    <string name="pad_status">Connection status</string>
+    <string name="pad_status_no_native">The controller library (libbannerin.so) did not load: no controller can reach the game.</string>
+    <string name="pad_status_no_slots">No controller slot is prepared yet: the game cannot see a controller.</string>
+    <string name="pad_status_slot">sent %1$d · opened %2$d · read %3$d</string>
+</resources>

@@ -107,6 +107,8 @@ object ModernSidebarHost {
 }
 
 private data class Section(val id: Int, val icon: Int, val label: Int)
+/** Rail id of the unified controller panel (Players / Gyro / Vibration / Buttons). */
+private const val CONTROLLER_PANEL = -320
 private val sections = listOf(
     Section(R.id.LLSubGraphics, R.drawable.ic_sidebar_gpu, R.string.ui_rendering),
     Section(R.id.LLSubScreen, R.drawable.ic_sidebar_effects, R.string.ui_screen),
@@ -122,7 +124,7 @@ private fun Sidebar(state: ModernSidebarController) {
         Row(Modifier.fillMaxSize()) {
             // Two independent tap buttons are always reachable; on short screens the rail scrolls.
             BoxWithConstraints(Modifier.width(58.dp).fillMaxHeight()) {
-            val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 7).coerceAtLeast(36.dp)
+            val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 8).coerceAtLeast(36.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 sections.forEach { section ->
@@ -132,6 +134,9 @@ private fun Sidebar(state: ModernSidebarController) {
                 }
                 if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))
+                }
+                RailButton(state.selected == CONTROLLER_PANEL, { state.selected = CONTROLLER_PANEL }, cellSize) {
+                    Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(23.dp))
                 }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = dividerColor())
                 RailButton(false, state::pause, cellSize) {
@@ -156,7 +161,12 @@ private fun Sidebar(state: ModernSidebarController) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val revision = state.revision
-                    if (panel == -310) { if (state.opened) com.winlator.cmod.steam.SteamFriendsScreen() } else if (panel == R.id.LLSubTaskManager && source != null) {
+                    if (panel == CONTROLLER_PANEL) {
+                        Text(stringResource(R.string.controller_settings),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        if (state.opened) ControllerPanel(state.activity)
+                    } else if (panel == -310) { if (state.opened) com.winlator.cmod.steam.SteamFriendsScreen() } else if (panel == R.id.LLSubTaskManager && source != null) {
                         TaskManagerPanel(source, true)
                     } else {
                         Text(stringResource(section.label),
@@ -231,6 +241,8 @@ private fun LegacyFields(group: ViewGroup, revision: Int, active: Boolean, refre
             listOf(heading, uiStr(R.string.ui_rendering), uiStr(R.string.ui_display_and_effects), uiStr(R.string.sidebar_controls), "HUD")
                 .any { view.text.toString().trim().equals(it, ignoreCase = true) }) continue
         if (view.id == R.id.BTItemToggleFullscreen || view.id == R.id.BTItemSoftStretch) continue
+        // These open the legacy dialogs; the modern sidebar has the unified controller panel instead.
+        if (view.id == R.id.BTSubVibration || view.id == R.id.BTSubGyro || view.id == R.id.BTSubPlayers) continue
         // Both fullscreen actions are represented by the display-mode selector.
         when {
             view.tag == "winz-hud-options-v2" && view is ViewGroup -> HudCheckboxGrid(view, revision, refresh)

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gyro (motion aim), ported from Bannerlator. -->
+<resources>
+    <string name="gyroscope">Gyroscope</string>
+    <string name="gyro_enable">Enable gyro aim</string>
+    <string name="gyro_target">Gyro output</string>
+    <string name="gyro_mode">Gyro mode</string>
+    <string name="gyro_activator">Activator button</string>
+    <string name="gyro_activation_mode">Activation</string>
+    <string name="gyro_sensitivity">Sensitivity</string>
+    <string name="gyro_deadzone">Deadzone</string>
+    <string name="gyro_smoothing">Smoothing</string>
+    <string name="gyro_invert_x">Invert horizontal</string>
+    <string name="gyro_invert_y">Invert vertical</string>
+    <string name="gyro_recenter">Recenter (tilt mode)</string>
+    <string name="gyro_recentered">Gyro recentered</string>
+    <string name="gyro_calibrate">Calibrate (lay the device flat and still)</string>
+    <string name="gyro_calibrating">Calibrating… keep the device still</string>
+    <string name="gyro_calibrated">Calibration: done</string>
+    <string name="gyro_not_calibrated">Calibration: not calibrated</string>
+    <string name="gyro_calibration_moved">Calibration failed: the device moved. Try again.</string>
+    <string name="gyro_calibration_failed">Calibration failed: no gyroscope data.</string>
+    <string name="gyro_clear_calibration">Clear calibration</string>
+    <string name="gyro_not_available">This device has no gyroscope or rotation sensor.</string>
+    <string name="gyro_hint">Rate: the stick follows how fast you turn the device and recenters when you stop. Tilt: the stick follows the angle you hold the device at (stick targets only). Deadzone and smoothing are saved per container; everything else per game.</string>
+
+    <string-array name="gyro_target_entries">
+        <item>Right stick</item>
+        <item>Left stick</item>
+        <item>Mouse</item>
+    </string-array>
+    <string-array name="gyro_mode_entries">
+        <item>Rate (turn speed)</item>
+        <item>Tilt (orientation)</item>
+    </string-array>
+    <string-array name="gyro_activator_entries">
+        <item>Hold L1 / LB</item>
+        <item>Hold L2 / LT</item>
+        <item>Hold R1 / RB</item>
+        <item>Hold R3 (right stick click)</item>
+        <item>Always on</item>
+    </string-array>
+    <string-array name="gyro_activation_mode_entries">
+        <item>Hold</item>
+        <item>Toggle (tap on / tap off)</item>
+    </string-array>
+
+    <!-- Vibration, ported from Bannerlator. -->
+    <string name="vibration_master">Controller vibration</string>
+    <string name="vibration_mode">Vibrate</string>
+    <string name="vibration_motors">Rumble motors</string>
+    <string name="vibration_intensity">Intensity</string>
+    <string name="vibration_slots">Players</string>
+    <string name="vibration_test">Test</string>
+    <string name="vibration_hint">Mode, motors and intensity are saved for this game (or the container when not launched from a shortcut). "Single" runs only one motor, which helps handheld pads whose sticks slow down while rumbling.</string>
+    <string-array name="vibration_mode_entries">
+        <item>Off</item>
+        <item>Controller</item>
+        <item>Phone</item>
+        <item>Controller + phone</item>
+    </string-array>
+    <string-array name="vibration_motors_entries">
+        <item>Both (PC-accurate)</item>
+        <item>Single</item>
+    </string-array>
+    <string name="players">Players</string>
+    <string name="players_none">No controllers detected.</string>
+    <string name="players_now_player">now Player %1$d</string>
+    <string name="players_now_none">no slot</string>
+    <string name="players_on_screen">On-screen controls</string>
+    <string name="players_identify">Identify</string>
+    <string name="players_on_screen_mode">When a controller connects while the on-screen controls are Player 1</string>
+    <string name="players_auto_hide">Hide on-screen controls while a controller is Player 1</string>
+    <string name="players_reset_input">Reset controller input</string>
+    <string name="players_hint">Assignments are saved for this game (or container) and applied before Wine starts. Auto keeps each controller on the same player across reconnects.</string>
+    <string-array name="players_slot_entries">
+        <item>Auto</item>
+        <item>Player 1</item>
+        <item>Player 2</item>
+        <item>Player 3</item>
+        <item>Player 4</item>
+        <item>Ignore</item>
+    </string-array>
+    <string-array name="players_on_screen_mode_entries">
+        <item>Keep: controller takes the next free player</item>
+        <item>Yield: controller becomes Player 1</item>
+        <item>Share: both drive Player 1</item>
+    </string-array>
+    <string name="controller_menu_button">Extra menu button (Guide/Home/Back always open the menu)</string>
+    <string name="controller_test">Test controllers</string>
+    <string name="controller_test_hint">Press buttons and move the sticks. While this window is open, controller input does not reach the game.</string>
+    <string name="controller_buttons_tab">Buttons</string>
+    <string name="controller_settings">Controller</string>
+    <string-array name="controller_menu_button_entries">
+        <item>None</item>
+        <item>Select / View</item>
+        <item>Start / Menu</item>
+        <item>Left stick click (L3)</item>
+        <item>Right stick click (R3)</item>
+    </string-array>
+</resources>

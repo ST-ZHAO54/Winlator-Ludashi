@@ -66,4 +66,15 @@ public class GamepadState {
         this.buttons = other.buttons;
         System.arraycopy(other.dpad, 0, this.dpad, 0, 4);
     }
+
+    public void reset() {
+        thumbLX = 0;
+        thumbLY = 0;
+        thumbRX = 0;
+        thumbRY = 0;
+        triggerL = 0;
+        triggerR = 0;
+        buttons = 0;
+        java.util.Arrays.fill(dpad, false);
+    }
 }

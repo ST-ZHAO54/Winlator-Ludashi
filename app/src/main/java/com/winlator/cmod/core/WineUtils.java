@@ -281,23 +281,46 @@ public static void changeServicesStatus(Container container, String startupSelec
      * @param exclusiveXInput Whether Exclusive XInput is enabled (if false, keys are removed)
      */
     public static void setJoystickRegistryKeys(Container container, boolean dinputEnabled, boolean exclusiveXInput) {
+        setJoystickRegistryKeys(container, dinputEnabled, exclusiveXInput, ControllerIdentity.GENERIC);
+    }
+
+    /**
+     * As above, for the names the pads carry under the given controller identity
+     * ({@link ControllerIdentity#dinputNames}); the generic identity's names are always covered too, so
+     * switching identities never leaves a stale value behind.
+     */
+    public static void setJoystickRegistryKeys(Container container, boolean dinputEnabled, boolean exclusiveXInput,
+                                               String padIdentity) {
         File userRegFile = new File(container.getRootDir(), ".wine/user.reg");
         final String joysticksKey = "Software\\Wine\\DirectInput\\Joysticks";
-        
+
         // The value to set: "disabled" hides from DInput, "override" makes visible
         final String value = dinputEnabled ? "override" : "disabled";
-        
+
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(
+                ControllerIdentity.dinputNames(ControllerIdentity.GENERIC));
+        names.addAll(ControllerIdentity.dinputNames(padIdentity));
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
-            // Configure all 4 possible gamepad slots
-            for (int i = 0; i < 4; i++) {
-                if (exclusiveXInput) {
-                    registryEditor.setStringValue(joysticksKey, "Generic HID Gamepad " + i, value);
-                    registryEditor.setStringValue(joysticksKey, "ric HID Gamepad " + i, value);
-                }
-                else {
-                    registryEditor.removeValue(joysticksKey, "Generic HID Gamepad " + i);
-                    registryEditor.removeValue(joysticksKey, "ric HID Gamepad " + i);
-                }
+            for (String name : names) {
+                if (exclusiveXInput) registryEditor.setStringValue(joysticksKey, name, value);
+                else registryEditor.removeValue(joysticksKey, name);
+            }
+        }
+    }
+
+    /**
+     * winebus options for the virtual pads (ported from Bannerlator): "Map Controllers" 0 for the
+     * Classic DirectInput pad identity (a raw joystick, no XInput mapping), default otherwise, and
+     * DisableHidraw 1 so winebus keeps an evdev pad whose identity it would otherwise expect on hidraw.
+     */
+    public static void setWinebusOptions(Container container, boolean mapControllers) {
+        File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            registryEditor.setCreateKeyIfNotExist(false);
+            for (String key : new String[]{"System\\CurrentControlSet\\Services\\winebus", "System\\ControlSet001\\Services\\winebus"}) {
+                if (mapControllers) registryEditor.removeValue(key, "Map Controllers");
+                else registryEditor.setDwordValue(key, "Map Controllers", 0);
+                registryEditor.setDwordValue(key, "DisableHidraw", 1);
             }
         }
     }

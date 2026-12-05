@@ -185,6 +185,13 @@ object LibraryComposeHost {
                         val itchItems by produceState<List<LibraryItem>>(emptyList(), itch.games, itch.installed, itch.revision, itchEnabled, showUninstalled.value) {
                             value = withContext(Dispatchers.IO) { StoreSessions.items(context, LudashiStore.ITCH, itch, mainLibraryOnly = !showUninstalled.value) }
                         }
+                        val androidEntries by com.winlator.cmod.androidgames.AndroidGames.entries.collectAsStateWithLifecycle()
+                        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { com.winlator.cmod.androidgames.AndroidGames.load(context.applicationContext) } }
+                        val androidItems by produceState<List<LibraryItem>>(emptyList(), androidEntries) {
+                            val list = androidEntries ?: return@produceState
+                            value = withContext(Dispatchers.IO) { com.winlator.cmod.androidgames.AndroidGames.items(context.applicationContext, list) }
+                        }
+                        val pendingAndroidRemoval = remember { mutableStateOf<String?>(null) }
                         val enabled = SteamSettings.enabled(context)
                         val steamFilterAvailable = steamLibraryFilterAvailable(enabled, steam.signedIn, steam.savedAccount)
                         LaunchedEffect(enabled) {
@@ -192,7 +199,7 @@ object LibraryComposeHost {
                             if (saved) context.startForegroundService(Intent(context, SteamService::class.java))
                         }
                         val steamItems = rememberSteamLibrary(context, steam.library, enabled, mainLibraryOnly = !showUninstalled.value, includeDemos = true)
-                        val merged = remember(items.value, steamItems, gogItems, gog.installed, gogEnabled, itchItems, itch.installed, itchEnabled) {
+                        val merged = remember(items.value, steamItems, gogItems, gog.installed, gogEnabled, itchItems, itch.installed, itchEnabled, androidItems) {
                             val knownSteam = steamItems.mapNotNull { SteamLibrary.appId(it.shortcutPath) }.toSet()
                             val gogShortcuts = if (gogEnabled) gog.installed.values.map { it.optString("shortcut") }.toSet() else emptySet()
                             val storeShortcuts = if (itchEnabled) itch.installed.values else emptyList()
@@ -203,13 +210,18 @@ object LibraryComposeHost {
                                         item.copy(id = "steam-$id", shortcutPath = "steam://$id", containerName = "Steam · Installed")
                                     } ?: item
                                 }.distinctBy { it.id }
-                            local + steamItems + gogItems + itchItems
+                            local + steamItems + gogItems + itchItems + androidItems
                         }
+                        val androidCallbacks = remember(context) { AndroidLibraryCallbacks(context, pendingAndroidRemoval) }
                         val combined = remember(context, callbacks) { object : LibraryCallbacks {
-                            override fun onOpen(path: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.open(context, path) else if (GogLibrary.id(path) != null) GogLibrary.openGame(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.openGame(context, path) else callbacks.onOpen(path) }
-                            override fun onRun(path: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.open(context, path) else if (GogLibrary.id(path) != null) GogLibrary.openGame(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.openGame(context, path) else callbacks.onRun(path) }
+                            override fun onOpen(path: String) { if (androidCallbacks.handles(path)) androidCallbacks.run(path) else onOpenOther(path) }
+                            override fun onRun(path: String) { if (androidCallbacks.handles(path)) androidCallbacks.run(path) else onRunOther(path) }
                             override fun onGridViewChanged(value: Boolean) = callbacks.onGridViewChanged(value)
-                            override fun onAction(path: String, action: String) {
+                            override fun onAction(path: String, action: String) { if (androidCallbacks.handles(path)) androidCallbacks.action(path, action) else onActionOther(path, action) }
+                            override fun onArtworkNeeded(path: String, kind: String) { if (!androidCallbacks.handles(path)) onArtworkOther(path, kind) }
+                            fun onOpenOther(path: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.open(context, path) else if (GogLibrary.id(path) != null) GogLibrary.openGame(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.openGame(context, path) else callbacks.onOpen(path) }
+                            fun onRunOther(path: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.open(context, path) else if (GogLibrary.id(path) != null) GogLibrary.openGame(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.openGame(context, path) else callbacks.onRun(path) }
+                            fun onActionOther(path: String, action: String) {
                                 val steamId = SteamLibrary.appId(path)
                                 val store = LudashiStore.fromPath(path)
                                 if (steamId != null && action == ACTION_EXPORT) {
@@ -225,8 +237,25 @@ object LibraryComposeHost {
                                 else if (store != null) StoreSessions.openGame(context, path)
                                 else callbacks.onAction(path, action)
                             }
-                            override fun onArtworkNeeded(path: String, kind: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.requestArtwork(context, path, kind) else if (GogLibrary.id(path) != null) GogLibrary.requestArt(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.requestArt(context, path) else callbacks.onArtworkNeeded(path, kind) }
+                            fun onArtworkOther(path: String, kind: String) { if (SteamLibrary.appId(path) != null) SteamLibrary.requestArtwork(context, path, kind) else if (GogLibrary.id(path) != null) GogLibrary.requestArt(context, path) else if (LudashiStore.fromPath(path) != null) StoreSessions.requestArt(context, path) else callbacks.onArtworkNeeded(path, kind) }
                         } }
+                        pendingAndroidRemoval.value?.let { path ->
+                            AlertDialog(
+                                onDismissRequest = { pendingAndroidRemoval.value = null },
+                                title = { Text(uiStr(R.string.android_games_remove_title)) },
+                                text = { Text(uiStr(R.string.android_games_remove_help)) },
+                                dismissButton = { TextButton(onClick = { pendingAndroidRemoval.value = null }) { Text(uiStr(R.string.cancel)) } },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        pendingAndroidRemoval.value = null
+                                        removalScope.launch(Dispatchers.IO) {
+                                            com.winlator.cmod.androidgames.AndroidGames.remove(context.applicationContext,
+                                                com.winlator.cmod.androidgames.AndroidGames.packageOf(path))
+                                        }
+                                    }) { Text(uiStr(R.string.remove)) }
+                                }
+                            )
+                        }
                         pendingStoreRemoval.value?.let { path ->
                             val store = LudashiStore.ITCH
                             val id = android.net.Uri.decode(path.substringAfter("://"))
@@ -299,4 +328,37 @@ internal fun filterLibraryStores(items: List<LibraryItem>, mask: Int): List<Libr
 internal fun isInstalledLibraryItem(item: LibraryItem): Boolean {
     val remote = item.shortcutPath.startsWith("steam://") || item.shortcutPath.startsWith("gog://") || LudashiStore.fromPath(item.shortcutPath) != null
     return !remote || item.containerName.endsWith("· Installed")
+}
+
+/** Library actions for Android entries (android://package): they open the app itself, never Wine. */
+private class AndroidLibraryCallbacks(context: Context, private val pendingRemoval: MutableState<String?>) {
+    private val context = context.applicationContext
+    private val games = com.winlator.cmod.androidgames.AndroidGames
+
+    fun handles(path: String) = games.isAndroidPath(path)
+
+    fun run(path: String) {
+        val pkg = games.packageOf(path)
+        val name = games.entries.value?.firstOrNull { it.packageName == pkg }?.label ?: pkg
+        Thread {
+            val message = when (games.launch(context, pkg)) {
+                com.winlator.cmod.androidgames.AndroidGames.LaunchResult.STARTED -> null
+                com.winlator.cmod.androidgames.AndroidGames.LaunchResult.NOT_INSTALLED -> uiStr(R.string.android_games_not_installed, name)
+                com.winlator.cmod.androidgames.AndroidGames.LaunchResult.FAILED -> uiStr(R.string.android_games_launch_failed, name)
+            }
+            if (message != null) Handler(Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    fun action(path: String, action: String) {
+        val pkg = games.packageOf(path)
+        when (action) {
+            LibraryComposeHost.ACTION_FAVORITE -> Thread { games.toggleFavorite(context, pkg) }.start()
+            LibraryComposeHost.ACTION_REMOVE -> pendingRemoval.value = path
+            LibraryComposeHost.ACTION_SETTINGS -> games.openAppInfo(context, pkg)
+            else -> android.widget.Toast.makeText(context, uiStr(R.string.android_games_unsupported), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 }
