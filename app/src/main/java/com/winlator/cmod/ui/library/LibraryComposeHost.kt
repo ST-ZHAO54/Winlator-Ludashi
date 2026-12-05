@@ -66,8 +66,7 @@ data class LibraryItem @JvmOverloads constructor(
     val lastRunAt: Long,
     val wineVersion: String? = null,
     val renderer: String? = null,
-    val steamAppId: Int? = null,
-    val screenSize: String? = null
+    val steamAppId: Int? = null
 )
 
 @Stable

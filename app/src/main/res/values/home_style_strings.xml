@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_style_title">Home style</string>
-    <string name="home_style_help">Console is a controller-first dashboard: D-pad or left stick to move, A to play or open, B back, X favourite, Y game options, Start for the menu.</string>
+    <string name="home_style_help">Console is a full-screen home made for controllers: D-pad or left stick to move, A to play, X to favourite, Y for game options, Start for the menu.</string>
     <string name="home_style_console">Console</string>
     <string name="home_style_standard">Standard (list or grid)</string>
     <string name="home_style_switch">Switch to %1$s</string>
     <string name="console_all">All</string>
     <string name="console_play">Play</string>
-    <string name="console_play_or_open">Play / Open</string>
-    <string name="console_back">Back</string>
-    <string name="console_move">Move</string>
     <string name="console_favorites">Favorites</string>
     <string name="console_local">Local</string>
     <string name="console_android">Android</string>
@@ -21,13 +18,4 @@
     <string name="console_never_played">Never played</string>
     <string name="console_empty">No games here</string>
     <string name="console_empty_hint">Press A or tap to add games</string>
-    <string name="console_graphics">Graphics</string>
-    <string name="console_my_games">My games</string>
-    <string name="console_resolution">Resolution</string>
-    <string name="console_renderer">Renderer</string>
-    <string name="console_performance">Performance mode</string>
-    <string name="console_follow_container">Per container</string>
-    <string name="console_settings_help">These values come from the selected game\'s container. Change them in Container settings.</string>
-    <string name="console_open_container_settings">Open container settings</string>
-    <string name="console_not_installed">Not installed</string>
 </resources>
