@@ -86,6 +86,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ShortcutsFragment extends Fragment {
     private static final String TAG = "ShortcutsFragment";
     private static final int MENU_IMPORT_SHORTCUT = 10;
+    private static final int MENU_HOME_STYLE = 11;
     private static final int MENU_VIEW_MODE = 1;
     private static final int MENU_SEARCH = 2;
     private static final int MENU_FILE_MANAGER = 3;
@@ -292,6 +293,7 @@ public class ShortcutsFragment extends Fragment {
         moreItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 
         moreMenu.add(0, MENU_IMPORT_SHORTCUT, 0, com.winlator.cmod.ui.UiStrings.get(R.string.ui_preset_import_shortcut));
+        moreMenu.add(0, MENU_HOME_STYLE, 0, com.winlator.cmod.ui.UiStrings.get(R.string.home_style_title));
         moreMenu.add(MENU_GROUP_LOCK, MENU_LOCK_ORIENTATION, 1, com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_lock_screen_orientation))
                 .setCheckable(true)
                 .setChecked(activity.isOrientationLocked());
@@ -309,6 +311,10 @@ public class ShortcutsFragment extends Fragment {
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_IMPORT_SHORTCUT) {
             shortcutImportLauncher.launch("*/*");
+            return true;
+        }
+        if (item.getItemId() == MENU_HOME_STYLE) {
+            if (libraryController != null) libraryController.showHomeStylePicker();
             return true;
         }
         if (item.getItemId() == MENU_VIEW_MODE) {

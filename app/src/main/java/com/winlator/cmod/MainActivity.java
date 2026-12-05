@@ -98,6 +98,10 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         return com.winlator.cmod.ui.controllertest.ControllerTestBus.active;
     }
 
+    // Console home: analog sticks arrive as motion events, so they are turned into discrete moves here.
+    private int consoleNavDx, consoleNavDy;
+    private long consoleNavNextRepeat;
+
     private void createNotificationChannel() {
         String name = "Winlator";
         String description = com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_winlator_xserver_messages);
@@ -126,7 +130,38 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             controllerTestPublishSnapshot(event.getDevice());
             return true;
         }
+        if (com.winlator.cmod.ui.library.ConsoleNav.active
+                && com.winlator.cmod.ui.library.ConsoleNav.listener != null
+                && joystickish && event.getAction() == android.view.MotionEvent.ACTION_MOVE) {
+            if (consoleNavStick(event)) return true;
+            consoleNavDx = 0;
+            consoleNavDy = 0;
+        }
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    /** Fires a discrete move for the left stick / hat; true while a direction is held. */
+    private boolean consoleNavStick(android.view.MotionEvent event) {
+        // Left stick only: the d-pad also arrives as key events, so reading HAT axes would double-step.
+        float x = event.getAxisValue(android.view.MotionEvent.AXIS_X);
+        float y = event.getAxisValue(android.view.MotionEvent.AXIS_Y);
+        int dx = Math.abs(x) >= 0.6f ? (x > 0 ? 1 : -1) : 0;
+        int dy = Math.abs(y) >= 0.6f ? (y > 0 ? 1 : -1) : 0;
+        if (dx != 0 && Math.abs(x) >= Math.abs(y)) dy = 0;
+        else if (dy != 0) dx = 0;
+        if (dx == 0 && dy == 0) return false;
+
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean changed = dx != consoleNavDx || dy != consoleNavDy;
+        if (changed || now >= consoleNavNextRepeat) {
+            com.winlator.cmod.ui.library.ConsoleNav.Listener listener =
+                    com.winlator.cmod.ui.library.ConsoleNav.listener;
+            if (listener != null) listener.onMove(dx, dy);
+            consoleNavNextRepeat = now + (changed ? 380 : 130);
+        }
+        consoleNavDx = dx;
+        consoleNavDy = dy;
+        return true;
     }
 
     @Override

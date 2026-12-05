@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.AlertDialog
 import android.content.Intent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
@@ -81,7 +84,8 @@ class LibraryComposeController internal constructor(
     private val grid: MutableState<Boolean>,
     private val query: MutableState<String>,
     private val selectedShortcutPath: MutableState<String?>,
-    private val showAddGames: MutableState<Boolean>
+    private val showAddGames: MutableState<Boolean>,
+    private val showHomeStyles: MutableState<Boolean>
 ) {
     private val statePreferences = context.getSharedPreferences("library_compose_state", Context.MODE_PRIVATE)
     private val metadataGeneration = AtomicInteger(0)
@@ -104,6 +108,7 @@ class LibraryComposeController internal constructor(
     fun dispose() { metadataGeneration.incrementAndGet() }
 
     fun showAddGamesChooser() { showAddGames.value = true }
+    fun showHomeStylePicker() { showHomeStyles.value = true }
     fun setGridView(value: Boolean) { grid.value = value }
     fun setSearchQuery(value: String?) { query.value = value?.trim().orEmpty() }
 
@@ -144,6 +149,8 @@ object LibraryComposeHost {
         val grid = mutableStateOf(initialGridView)
         val query = mutableStateOf("")
         val showAddGames = mutableStateOf(false)
+        val showHomeStyles = mutableStateOf(false)
+        val homeStyle = mutableStateOf(HomeStyle.load(context))
         val selectedShortcutPath = mutableStateOf(
             context.getSharedPreferences("library_compose_state", Context.MODE_PRIVATE)
                 .getString("selected_shortcut_path", null)
@@ -154,7 +161,8 @@ object LibraryComposeHost {
             grid,
             query,
             selectedShortcutPath,
-            showAddGames
+            showAddGames,
+            showHomeStyles
         )
         val view = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -295,8 +303,24 @@ object LibraryComposeHost {
                                 LandscapeDownloadStrip(steam, gog.takeIf { gogEnabled }, itch.takeIf { itchEnabled })
                             }
                             Box(Modifier.weight(1f)) {
-                                LibraryRootWithoutEmptyDescription(merged, grid.value, query.value, selectedShortcutPath, combined, showAddGames, steamFilterAvailable)
+                                if (homeStyle.value == HomeStyle.CONSOLE) {
+                                    ConsoleHome(merged, combined, showAddGames) {
+                                        homeStyle.value = HomeStyle.STANDARD
+                                        HomeStyle.save(context, HomeStyle.STANDARD)
+                                    }
+                                } else {
+                                    LibraryRootWithoutEmptyDescription(merged, grid.value, query.value, selectedShortcutPath, combined, showAddGames, steamFilterAvailable)
+                                }
                             }
+                            if (showHomeStyles.value) HomeStylePickerDialog(
+                                current = homeStyle.value,
+                                onDismiss = { showHomeStyles.value = false },
+                                onPick = { style ->
+                                    showHomeStyles.value = false
+                                    homeStyle.value = style
+                                    HomeStyle.save(context, style)
+                                }
+                            )
                         }
                     }
                 }
@@ -361,4 +385,27 @@ private class AndroidLibraryCallbacks(context: Context, private val pendingRemov
             else -> android.widget.Toast.makeText(context, uiStr(R.string.android_games_unsupported), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+}
+
+@Composable
+private fun HomeStylePickerDialog(current: HomeStyle, onDismiss: () -> Unit, onPick: (HomeStyle) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(uiStr(R.string.home_style_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(uiStr(R.string.home_style_help), style = MaterialTheme.typography.bodySmall)
+                for (style in HomeStyle.entries) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(style) }.padding(vertical = 6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = style == current, onClick = { onPick(style) })
+                        Text(homeStyleLabel(style))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(uiStr(R.string.cancel)) } }
+    )
 }
