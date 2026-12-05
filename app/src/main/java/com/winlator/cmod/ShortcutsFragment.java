@@ -569,7 +569,8 @@ public class ShortcutsFragment extends Fragment {
                         iconPath, shortcut.icon, "1".equals(shortcut.getExtra("favorite", "0")), parseLastRunAt(shortcut),
                         shortcut.container != null ? shortcut.container.getWineVersion() : null,
                         shortcut.getUseDisplayX() ? "DisplayX" : shortcut.getRendererNative() ? "EGL" : "Vulkan",
-                        com.winlator.cmod.steam.SteamLibrary.shortcutAppId(shortcut)));
+                        com.winlator.cmod.steam.SteamLibrary.shortcutAppId(shortcut),
+                        shortcut.container != null ? shortcut.container.getScreenSize() : null));
             }
             libraryHandler.post(() -> {
                 if (isAdded() && libraryController != null && generation == libraryModelGeneration.get()) libraryController.setItems(items);

@@ -11,12 +11,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +26,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Gamepad
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,7 +49,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,6 +60,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -59,14 +72,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
-import com.winlator.cmod.androidgames.AndroidGames
-import com.winlator.cmod.stores.LudashiStore
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 /**
- * Main-library home styles. CONSOLE is the controller-first, horizontal home (the default);
+ * Main-library home styles. CONSOLE is the controller-first dashboard (the default);
  * STANDARD is the touch library (list or cover grid).
  */
 enum class HomeStyle {
@@ -99,9 +112,9 @@ object ConsoleNav {
     fun interface Listener { fun onMove(dx: Int, dy: Int) }
 }
 
-private data class ConsoleCategory(val title: String, val items: List<LibraryItem>)
-
 private enum class Pad { LEFT, RIGHT, UP, DOWN, A, B, X, Y, L1, R1, START }
+private enum class Zone { NAV, CONTENT }
+private enum class DashboardScreen { HOME, QUICK }
 
 private fun padKey(code: Int): Pad? = when (code) {
     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> Pad.LEFT
@@ -119,37 +132,37 @@ private fun padKey(code: Int): Pad? = when (code) {
     else -> null
 }
 
-private fun sourceOf(item: LibraryItem): String = when {
-    AndroidGames.isAndroidPath(item.shortcutPath) -> "android"
-    item.steamAppId != null || item.shortcutPath.startsWith("steam://") -> "steam"
-    item.shortcutPath.startsWith("gog://") -> "gog"
-    else -> LudashiStore.fromPath(item.shortcutPath)?.id ?: "local"
-}
-
-private fun buildCategories(items: List<LibraryItem>): List<ConsoleCategory> {
-    val all = items.sortedWith(
-        compareByDescending<LibraryItem> { isInstalledLibraryItem(it) }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-    )
-    val out = ArrayList<ConsoleCategory>()
-    out += ConsoleCategory(uiStr(R.string.console_all), all)
-    val recent = items.filter { it.lastRunAt > 0 }.sortedByDescending { it.lastRunAt }
-    if (recent.isNotEmpty()) out += ConsoleCategory(uiStr(R.string.ui_recent), recent)
-    val favorites = all.filter { it.favorite }
-    if (favorites.isNotEmpty()) out += ConsoleCategory(uiStr(R.string.console_favorites), favorites)
-    val bySource = all.groupBy(::sourceOf)
-    val sources = listOf("local" to uiStr(R.string.console_local), "steam" to "Steam", "gog" to "GOG") +
-        LudashiStore.entries.map { it.id to it.title } +
-        listOf("android" to uiStr(R.string.console_android))
-    for ((id, title) in sources) bySource[id]?.takeIf { it.isNotEmpty() }?.let { out += ConsoleCategory(title, it) }
-    return out
-}
-
+private data class NavEntry(val icon: ImageVector, val label: () -> String)
 private data class MenuEntry(val label: String, val run: () -> Unit)
 
+private val BG = Color(0xFF101722)
+private val BG_SIDE = Color(0xFF131C2B)
+private val BG_CARD = Color(0xFF192638)
+private val ACCENT = Color(0xFF1687F8)
+private val FOCUS = Color(0xFF299AFF)
+private val TEXT_DIM = Color(0xFFAAB6C5)
+private val DIVIDER = Color(0xFF344154)
+
+private fun navEntries(): List<NavEntry> = listOf(
+    NavEntry(Icons.Outlined.Home) { uiStr(R.string.ui_home) },
+    NavEntry(Icons.Outlined.SportsEsports) { uiStr(R.string.library) },
+    NavEntry(Icons.Outlined.FolderOpen) { uiStr(R.string.containers) },
+    NavEntry(Icons.Outlined.Tune) { uiStr(R.string.console_graphics) },
+    NavEntry(Icons.Outlined.Gamepad) { uiStr(R.string.input_controls) },
+    NavEntry(Icons.Outlined.Settings) { uiStr(R.string.quick_settings) },
+    NavEntry(Icons.Outlined.Info) { uiStr(R.string.about) },
+)
+private const val NAV_HOME = 0
+private const val NAV_LIBRARY = 1
+private const val NAV_CONTAINERS = 2
+private const val NAV_GRAPHICS = 3
+private const val NAV_INPUT = 4
+private const val NAV_QUICK = 5
+private const val NAV_ABOUT = 6
+
 /**
- * The console home: category tabs on top, one horizontal shelf of covers, the focused game's
- * artwork as the backdrop. Everything the controller needs is on the horizontal axis.
+ * Xbox-style console dashboard: a left navigation column, the selected game's artwork as a large
+ * hero, the recent-games shelf and two shortcut cards. The controller moves through it all.
  */
 @Composable
 internal fun ConsoleHome(
@@ -173,22 +186,18 @@ internal fun ConsoleHome(
     }
     LibraryAddGamesSheet(showAddGames, activity)
 
-    val categories = remember(items) { buildCategories(items) }
-    var category by remember { mutableIntStateOf(0) }
-    if (category >= categories.size) category = 0
-    val positions = remember { mutableStateMapOf<String, Int>() }
-    val current = categories.getOrNull(category)
-    val games = current?.items.orEmpty()
-    val index = (positions[current?.title] ?: 0).coerceIn(0, (games.size - 1).coerceAtLeast(0))
-    val focused = games.getOrNull(index)
+    val games = remember(items) { items.sortedByDescending { it.lastRunAt } }
+    var gameIndex by remember { mutableIntStateOf(0) }
+    if (games.isNotEmpty() && gameIndex >= games.size) gameIndex = games.size - 1
+    val focused = games.getOrNull(gameIndex)
+    val recent = remember(games) { games.take(10) }
 
-    fun setIndex(value: Int) {
-        current?.let { positions[it.title] = value.coerceIn(0, (games.size - 1).coerceAtLeast(0)) }
-    }
-    fun stepGame(delta: Int) = setIndex(index + delta)
-    fun stepCategory(delta: Int) {
-        if (categories.isNotEmpty()) category = (category + delta + categories.size) % categories.size
-    }
+    var screen by remember { mutableStateOf(DashboardScreen.HOME) }
+    var navIndex by remember { mutableIntStateOf(NAV_HOME) }
+    var zone by remember { mutableStateOf(Zone.CONTENT) }
+    var contentRow by remember { mutableIntStateOf(0) }   // HOME: 0 shelf, 1 cards
+    var cardIndex by remember { mutableIntStateOf(0) }
+    var quickIndex by remember { mutableIntStateOf(0) }
 
     var menuTitle by remember { mutableStateOf<String?>(null) }
     var menuEntries by remember { mutableStateOf<List<MenuEntry>>(emptyList()) }
@@ -215,7 +224,23 @@ internal fun ConsoleHome(
         MenuEntry(uiStr(R.string.containers)) { activity?.navigateToMainDestination(R.id.main_menu_containers) },
         MenuEntry(uiStr(R.string.input_controls)) { activity?.navigateToMainDestination(R.id.main_menu_input_controls) },
         MenuEntry(uiStr(R.string.settings)) { activity?.navigateToMainDestination(R.id.main_menu_settings) },
+        MenuEntry(uiStr(R.string.about)) { activity?.showAboutDialog() },
     ))
+
+    fun activateNav(index: Int) {
+        when (index) {
+            NAV_HOME -> { screen = DashboardScreen.HOME; zone = Zone.CONTENT; contentRow = 0 }
+            NAV_LIBRARY -> onSwitchStyle()
+            NAV_CONTAINERS, NAV_GRAPHICS -> activity?.navigateToMainDestination(R.id.main_menu_containers)
+            NAV_INPUT -> activity?.navigateToMainDestination(R.id.main_menu_input_controls)
+            NAV_QUICK -> { screen = DashboardScreen.QUICK; zone = Zone.CONTENT; quickIndex = 0 }
+            NAV_ABOUT -> activity?.showAboutDialog()
+        }
+    }
+
+    fun openContainers() {
+        activity?.navigateToMainDestination(R.id.main_menu_containers)
+    }
 
     fun handle(pad: Pad): Boolean {
         if (menuTitle != null) {
@@ -232,19 +257,50 @@ internal fun ConsoleHome(
             }
             return true
         }
-        when (pad) {
-            Pad.LEFT -> stepGame(-1)
-            Pad.RIGHT -> stepGame(1)
-            Pad.UP -> stepCategory(-1)
-            Pad.DOWN -> stepCategory(1)
-            Pad.L1 -> stepCategory(-1)
-            Pad.R1 -> stepCategory(1)
-            Pad.A -> focused?.let { callbacks.onRun(it.shortcutPath) } ?: run { showAddGames.value = true }
-            Pad.X -> focused?.let { callbacks.onAction(it.shortcutPath, LibraryComposeHost.ACTION_FAVORITE) }
-            Pad.Y -> focused?.let { gameMenu(it) }
-            Pad.START -> mainMenu()
-            Pad.B -> {
-                if (index > 0) setIndex(0) else if (category != 0) category = 0
+        if (screen == DashboardScreen.QUICK) {
+            when (pad) {
+                Pad.UP -> quickIndex = (quickIndex - 1).coerceAtLeast(0)
+                Pad.DOWN -> quickIndex = (quickIndex + 1).coerceAtMost(2)
+                Pad.LEFT -> zone = Zone.NAV
+                Pad.A -> openContainers()
+                Pad.B -> zone = Zone.NAV
+                Pad.START -> mainMenu()
+                else -> {}
+            }
+            return true
+        }
+        when (zone) {
+            Zone.NAV -> when (pad) {
+                Pad.UP -> navIndex = (navIndex - 1 + navEntries().size) % navEntries().size
+                Pad.DOWN -> navIndex = (navIndex + 1) % navEntries().size
+                Pad.A, Pad.RIGHT -> activateNav(navIndex)
+                Pad.START -> mainMenu()
+                else -> {}
+            }
+            Zone.CONTENT -> when (pad) {
+                Pad.UP -> contentRow = 0
+                Pad.DOWN -> contentRow = 1
+                Pad.LEFT -> when {
+                    contentRow == 1 && cardIndex > 0 -> cardIndex--
+                    contentRow == 0 && gameIndex > 0 -> gameIndex--
+                    else -> zone = Zone.NAV
+                }
+                Pad.RIGHT -> when {
+                    contentRow == 1 && cardIndex < 1 -> cardIndex++
+                    contentRow == 0 && gameIndex < games.size - 1 -> gameIndex++
+                    else -> {}
+                }
+                Pad.A -> when {
+                    contentRow == 1 && cardIndex == 0 -> onSwitchStyle()
+                    contentRow == 1 -> activity?.navigateToMainDestination(R.id.main_menu_settings)
+                    focused != null -> callbacks.onRun(focused.shortcutPath)
+                    else -> showAddGames.value = true
+                }
+                Pad.X -> focused?.let { callbacks.onAction(it.shortcutPath, LibraryComposeHost.ACTION_FAVORITE) }
+                Pad.Y -> focused?.let { gameMenu(it) }
+                Pad.START -> mainMenu()
+                Pad.B -> zone = Zone.NAV
+                else -> {}
             }
         }
         return true
@@ -252,25 +308,27 @@ internal fun ConsoleHome(
 
     fun handleMove(dx: Int, dy: Int): Boolean {
         if (dx == 0 && dy == 0) return false
-        if (menuTitle != null) {
-            if (dy < 0) handle(Pad.UP) else if (dy > 0) handle(Pad.DOWN)
-        } else if (dx != 0) {
-            handle(if (dx < 0) Pad.LEFT else Pad.RIGHT)
-        } else {
-            handle(if (dy < 0) Pad.UP else Pad.DOWN)
-        }
+        if (dy < 0) handle(Pad.UP) else if (dy > 0) handle(Pad.DOWN)
+        else if (dx < 0) handle(Pad.LEFT) else handle(Pad.RIGHT)
         return true
     }
 
     // Stick moves come from MainActivity (analog axes are not key events).
-    DisposableEffect(categories, menuTitle) {
+    DisposableEffect(screen, menuTitle) {
         ConsoleNav.listener = ConsoleNav.Listener { dx, dy -> handleMove(dx, dy) }
         onDispose { ConsoleNav.listener = null }
     }
 
     val focus = remember { FocusRequester() }
     fun takeFocus() = runCatching { focus.requestFocus() }
-    // The ComposeView may not own window focus on the first frames; retry briefly.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) takeFocus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         repeat(3) {
             takeFocus()
@@ -281,10 +339,11 @@ internal fun ConsoleHome(
         if (menuTitle == null && !showAddGames.value) takeFocus()
     }
 
+    val nav = navEntries()
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0C10))
+            .background(BG)
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -292,23 +351,37 @@ internal fun ConsoleHome(
                 if (event.type == KeyEventType.KeyDown) handle(pad) else true
             }
     ) {
-        Backdrop(focused)
-        Column(Modifier.fillMaxSize()) {
-            TopBar(
-                onMenu = { mainMenu() },
-                onSwitchStyle = onSwitchStyle,
-            )
-            CategoryStrip(categories, category) { i -> category = i }
-            Spacer(Modifier.weight(1f))
-            Hero(focused, index, games.size)
-            Spacer(Modifier.height(14.dp))
-            if (games.isEmpty()) EmptyShelf { showAddGames.value = true }
-            else GameShelf(games, index, callbacks) { i ->
-                if (i == index) focused?.let { callbacks.onRun(it.shortcutPath) } else setIndex(i)
+        Row(Modifier.fillMaxSize()) {
+            LeftNav(nav, navIndex, zone == Zone.NAV) { index ->
+                navIndex = index
+                activateNav(index)
             }
-            Spacer(Modifier.height(16.dp))
-            HintBar()
+            Box(Modifier.weight(1f).fillMaxHeight().padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 44.dp)) {
+                when (screen) {
+                    DashboardScreen.HOME -> HomeContent(
+                        focused = focused,
+                        recent = recent,
+                        gameIndex = gameIndex,
+                        zone = zone,
+                        contentRow = contentRow,
+                        cardIndex = cardIndex,
+                        onSelectGame = { gameIndex = it; zone = Zone.CONTENT; contentRow = 0 },
+                        onPlay = { focused?.let { callbacks.onRun(it.shortcutPath) } ?: run { showAddGames.value = true } },
+                        onMyGames = onSwitchStyle,
+                        onSettings = { activity?.navigateToMainDestination(R.id.main_menu_settings) },
+                    )
+                    DashboardScreen.QUICK -> QuickContent(
+                        focused = focused,
+                        zone = zone,
+                        quickIndex = quickIndex,
+                        onSelect = { quickIndex = it; zone = Zone.CONTENT },
+                        onOpenContainers = { openContainers() },
+                    )
+                }
+            }
         }
+        ClockBar(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 30.dp))
+        HintBar(Modifier.align(Alignment.BottomCenter), screen)
         menuTitle?.let { title ->
             MenuOverlay(title, menuEntries, menuIndex,
                 onPick = { i ->
@@ -322,145 +395,324 @@ internal fun ConsoleHome(
 }
 
 @Composable
-private fun BoxScope.Backdrop(item: LibraryItem?) {
-    val art = rememberArtwork(item?.let { it.bannerPath ?: it.coverPath }, null, thumbnail = false)
-    if (art != null) {
-        Image(art.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .30f)
-    }
-    Box(Modifier.matchParentSize().background(
-        Brush.verticalGradient(listOf(Color(0x330A0C10), Color(0xCC0A0C10), Color(0xFF0A0C10)))
-    ))
-}
-
-@Composable
-private fun rememberArtwork(path: String?, fallback: Bitmap?, thumbnail: Boolean): Bitmap? {
-    val revision = LibraryImageCache.revision
-    val image by produceState(fallback, path, revision, thumbnail) {
-        value = withContext(Dispatchers.IO) {
-            (if (thumbnail) LibraryImageCache.loadThumbnail(path) else LibraryImageCache.load(path)) ?: fallback
-        }
-    }
-    return image
-}
-
-@Composable
-private fun TopBar(onMenu: () -> Unit, onSwitchStyle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun LeftNav(entries: List<NavEntry>, selected: Int, navFocused: Boolean, onPick: (Int) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(214.dp).fillMaxHeight()) {
+    val compact = maxHeight < 360.dp
+    Column(
+        Modifier.fillMaxSize()
+            .background(BG_SIDE)
+            .padding(vertical = if (compact) 10.dp else 20.dp)
     ) {
-        Text(uiStr(R.string.library), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Surface(
-            onClick = onSwitchStyle,
-            shape = RoundedCornerShape(10.dp),
-            color = Color.White.copy(alpha = .08f)
-        ) {
-            Text(homeStyleLabel(HomeStyle.STANDARD), color = Color.White.copy(alpha = .85f),
-                fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp))
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(ACCENT),
+                contentAlignment = Alignment.Center
+            ) { Text("W", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+            Spacer(Modifier.width(10.dp))
+            Text("Winlator", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
+        Spacer(Modifier.height(if (compact) 10.dp else 16.dp))
+        entries.forEachIndexed { i, entry ->
+            val on = i == selected
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 1.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (on) ACCENT else Color.Transparent)
+                    .then(
+                        if (on && navFocused) Modifier.border(BorderStroke(2.dp, FOCUS), RoundedCornerShape(10.dp))
+                        else Modifier
+                    )
+                    .clickable { onPick(i) }
+                    .padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(entry.icon, null, tint = if (on) Color.White else TEXT_DIM, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    entry.label(),
+                    color = if (on) Color.White else TEXT_DIM,
+                    fontSize = if (compact) 13.sp else 15.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun ClockBar(modifier: Modifier) {
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Date()
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Wifi, null, tint = TEXT_DIM, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(12.dp))
-        Surface(
-            onClick = onMenu,
-            shape = RoundedCornerShape(10.dp),
-            color = Color.White.copy(alpha = .12f)
-        ) {
-            Text(uiStr(R.string.console_menu), color = Color.White,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp))
+        Text(
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(now),
+            color = TEXT_DIM,
+            fontSize = 15.sp
+        )
+    }
+}
+
+@Composable
+private fun HomeContent(
+    focused: LibraryItem?,
+    recent: List<LibraryItem>,
+    gameIndex: Int,
+    zone: Zone,
+    contentRow: Int,
+    cardIndex: Int,
+    onSelectGame: (Int) -> Unit,
+    onPlay: () -> Unit,
+    onMyGames: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Fit the whole dashboard into short landscape screens: hero and shelf share what the
+        // fixed rows (label, shortcut cards) leave.
+        val availH = (maxHeight - 144.dp).coerceAtLeast(230.dp)
+        val heroH = availH * 0.55f
+        val shelfH = availH * 0.45f
+        Column(Modifier.fillMaxSize()) {
+        Hero(focused, onPlay, Modifier.height(heroH))
+        Spacer(Modifier.height(14.dp))
+        Text(uiStr(R.string.ui_recent), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        RecentShelf(recent, gameIndex, zone == Zone.CONTENT && contentRow == 0, shelfH, onSelectGame)
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+            ShortcutCard(
+                title = uiStr(R.string.console_my_games),
+                icon = Icons.Outlined.SportsEsports,
+                color = Color(0xFF2A4C86),
+                selected = zone == Zone.CONTENT && contentRow == 1 && cardIndex == 0,
+                modifier = Modifier.weight(1f),
+                onClick = onMyGames
+            )
+            ShortcutCard(
+                title = uiStr(R.string.settings),
+                icon = Icons.Outlined.Settings,
+                color = Color(0xFF2C5B3F),
+                selected = zone == Zone.CONTENT && contentRow == 1 && cardIndex == 1,
+                modifier = Modifier.weight(1f),
+                onClick = onSettings
+            )
+        }
         }
     }
 }
 
 @Composable
-private fun CategoryStrip(categories: List<ConsoleCategory>, selected: Int, onCategory: (Int) -> Unit) {
+private fun Hero(item: LibraryItem?, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+    ) {
+        val art = rememberArtwork(item?.let { it.bannerPath ?: it.coverPath ?: it.iconPath }, null, thumbnail = false)
+        if (art != null) {
+            Image(art.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.matchParentSize().background(BG_CARD))
+        }
+        Box(Modifier.matchParentSize().background(
+            Brush.horizontalGradient(listOf(Color(0xF0101722), Color(0x990E1520), Color(0x000E1520)))
+        ))
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(horizontal = 26.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                item?.name ?: uiStr(R.string.console_empty),
+                color = Color.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                item?.let {
+                    (if (isInstalledLibraryItem(it)) "" else uiStr(R.string.console_not_installed) + "  ·  ") +
+                        "${it.containerName}  ·  ${lastPlayed(it.lastRunAt)}"
+                } ?: uiStr(R.string.console_empty_hint),
+                color = TEXT_DIM,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onPlay,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ACCENT, contentColor = Color.White)
+            ) {
+                Text("▶  " + uiStr(R.string.console_play), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+private fun lastPlayed(at: Long): String =
+    if (at <= 0) uiStr(R.string.console_never_played)
+    else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at))
+
+@Composable
+private fun RecentShelf(
+    games: List<LibraryItem>, selected: Int, focused: Boolean, shelfHeight: androidx.compose.ui.unit.Dp,
+    onSelect: (Int) -> Unit,
+) {
+    val cardWidth = (shelfHeight.value * 0.60f).dp
+    if (games.isEmpty()) {
+        Box(
+            Modifier.fillMaxWidth().height(shelfHeight).clip(RoundedCornerShape(14.dp)).background(BG_CARD),
+            contentAlignment = Alignment.Center
+        ) { Text(uiStr(R.string.console_empty), color = TEXT_DIM, fontSize = 15.sp) }
+        return
+    }
     val state = rememberLazyListState()
     LaunchedEffect(selected) { state.animateScrollToItem((selected - 1).coerceAtLeast(0)) }
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = 30.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
-        itemsIndexed(categories) { i, c ->
-            val on = i == selected
-            Text(
-                c.title,
-                color = if (on) Color.White else Color.White.copy(alpha = .45f),
-                fontSize = if (on) 24.sp else 17.sp,
-                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.clickable { onCategory(i) }.padding(vertical = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun Hero(item: LibraryItem?, index: Int, total: Int) {
-    Column(Modifier.padding(horizontal = 30.dp)) {
-        Text(
-            item?.name ?: uiStr(R.string.console_empty),
-            color = Color.White,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (item != null && total > 0) {
-            Text(
-                "${item.containerName}  ·  ${index + 1} / $total",
-                color = Color.White.copy(alpha = .6f),
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyShelf(onAdd: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().height(230.dp).clickable { onAdd() },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(uiStr(R.string.console_empty), color = Color.White.copy(alpha = .8f), fontSize = 20.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(uiStr(R.string.console_empty_hint), color = Color.White.copy(alpha = .55f), fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun GameShelf(games: List<LibraryItem>, index: Int, callbacks: LibraryCallbacks, onItem: (Int) -> Unit) {
-    val state = rememberLazyListState()
-    LaunchedEffect(index, games.size) { state.animateScrollToItem((index - 1).coerceAtLeast(0)) }
-    val accent = MaterialTheme.colorScheme.primary
-    LazyRow(
-        state = state,
-        contentPadding = PaddingValues(horizontal = 30.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        modifier = Modifier.height(236.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(2.dp)
     ) {
         itemsIndexed(games, key = { _, it -> it.id }) { i, item ->
-            RequestArtworkCompat(item, callbacks)
-            val on = i == index
+            val on = i == selected
+            val border = when {
+                on && focused -> BorderStroke(3.dp, FOCUS)
+                on -> BorderStroke(3.dp, ACCENT)
+                else -> BorderStroke(1.dp, DIVIDER)
+            }
             Column(
-                Modifier.width(if (on) 168.dp else 150.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onItem(i) }
-                    .border(
-                        BorderStroke(if (on) 3.dp else 1.dp, if (on) accent else Color.White.copy(alpha = .18f)),
-                        RoundedCornerShape(14.dp)
-                    )
+                Modifier.width(cardWidth)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(i) }
+                    .border(border, RoundedCornerShape(12.dp))
                     .padding(6.dp)
             ) {
-                CoverArt(item, Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(10.dp)))
+                CoverArt(item, Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.height(6.dp))
                 Text(
                     item.name,
-                    color = if (on) Color.White else Color.White.copy(alpha = .75f),
-                    fontSize = if (on) 14.sp else 13.sp,
+                    color = if (on) Color.White else TEXT_DIM,
+                    fontSize = 13.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutCard(
+    title: String,
+    icon: ImageVector,
+    color: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier.height(84.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(color)
+            .then(if (selected) Modifier.border(BorderStroke(3.dp, FOCUS), RoundedCornerShape(16.dp)) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun QuickContent(
+    focused: LibraryItem?,
+    zone: Zone,
+    quickIndex: Int,
+    onSelect: (Int) -> Unit,
+    onOpenContainers: () -> Unit,
+) {
+    val rows = listOf(
+        Triple(Icons.Outlined.Tune, uiStr(R.string.console_resolution), focused?.screenSize ?: "—"),
+        Triple(Icons.Outlined.Home, uiStr(R.string.console_renderer), focused?.renderer ?: "—"),
+        Triple(Icons.Outlined.SportsEsports, uiStr(R.string.console_performance), uiStr(R.string.console_follow_container)),
+    )
+    Column(Modifier.fillMaxSize()) {
+        Text(uiStr(R.string.quick_settings), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            focused?.let { "${it.name}  ·  ${it.containerName}" } ?: uiStr(R.string.console_empty),
+            color = TEXT_DIM, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(18.dp))
+        rows.forEachIndexed { i, (icon, title, value) ->
+            val selected = zone == Zone.CONTENT && i == quickIndex
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) Color(0xFF1D3048) else BG_CARD)
+                    .then(if (selected) Modifier.border(BorderStroke(2.dp, FOCUS), RoundedCornerShape(14.dp)) else Modifier)
+                    .clickable { onSelect(i); onOpenContainers() }
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, tint = ACCENT, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text(value, color = TEXT_DIM, fontSize = 15.sp)
+                Spacer(Modifier.width(8.dp))
+                Text("›", color = TEXT_DIM, fontSize = 20.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Text(uiStr(R.string.console_settings_help), color = TEXT_DIM, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onOpenContainers,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = ACCENT, contentColor = Color.White)
+        ) { Text(uiStr(R.string.console_open_container_settings), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun HintBar(modifier: Modifier, screen: DashboardScreen) {
+    val hints = listOf(
+        "A" to uiStr(R.string.console_play_or_open),
+        "B" to uiStr(R.string.console_back),
+        "▲ ▼ ◀ ▶" to uiStr(R.string.console_move),
+        "Start" to uiStr(R.string.console_menu),
+    )
+    Row(
+        modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).padding(horizontal = 30.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for ((button, label) in hints) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(Color.White.copy(alpha = .18f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(button, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.width(6.dp))
+                Text(label, color = Color.White.copy(alpha = .85f), fontSize = 12.sp)
             }
         }
     }
@@ -476,38 +728,19 @@ private fun CoverArt(item: LibraryItem, modifier: Modifier) {
     if (art != null) {
         Image(art.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
     } else {
-        Box(modifier.background(Color(0xFF1A1F29)))
+        Box(modifier.background(Color(0xFF22304A)))
     }
 }
 
 @Composable
-private fun HintBar() {
-    val hints = listOf(
-        "◀ ▶" to uiStr(R.string.console_switch_game),
-        "▲ ▼" to uiStr(R.string.console_switch_category),
-        "A" to uiStr(R.string.console_play),
-        "X" to uiStr(R.string.ui_favorite),
-        "Y" to uiStr(R.string.console_options),
-        "Start" to uiStr(R.string.console_menu),
-    )
-    Row(
-        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).padding(horizontal = 30.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for ((button, label) in hints) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = .18f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) { Text(button, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                Spacer(Modifier.width(6.dp))
-                Text(label, color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
-            }
+private fun rememberArtwork(path: String?, fallback: Bitmap?, thumbnail: Boolean): Bitmap? {
+    val revision = LibraryImageCache.revision
+    val image by produceState(fallback, path, revision, thumbnail) {
+        value = withContext(Dispatchers.IO) {
+            (if (thumbnail) LibraryImageCache.loadThumbnail(path) else LibraryImageCache.load(path)) ?: fallback
         }
     }
+    return image
 }
 
 @Composable
@@ -524,17 +757,17 @@ private fun MenuOverlay(
     ) {
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF141821),
+            color = BG_CARD,
             contentColor = Color.White,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
-            modifier = Modifier.width(340.dp)
+            border = BorderStroke(1.dp, DIVIDER),
+            modifier = Modifier.width(360.dp)
         ) {
             Column(Modifier.padding(vertical = 12.dp)) {
                 Text(
                     title,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = .7f),
+                    color = TEXT_DIM,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -547,8 +780,12 @@ private fun MenuOverlay(
                             .padding(horizontal = 20.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(entry.label, color = Color.White, fontSize = 16.sp,
-                            fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(
+                            entry.label,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
                     }
                 }
             }
