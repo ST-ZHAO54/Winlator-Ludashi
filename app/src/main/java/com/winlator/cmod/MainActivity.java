@@ -87,6 +87,17 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     private static final String PREF_ORIENTATION_LOCKED = "library_orientation_locked";
     private static final String PREF_ORIENTATION_MODE = "library_orientation_mode";
 
+    // Input Controls controller test: while its dialog is open, gamepad events feed a throwaway
+    // controller that only drives the visualizer, and are consumed so they can't navigate the UI.
+    private final com.winlator.cmod.inputcontrols.ExternalController controllerTestController =
+            new com.winlator.cmod.inputcontrols.ExternalController();
+    private boolean controllerTestGuideDown;
+    private int controllerTestLastDeviceId = -1;
+
+    private boolean controllerTestArmed() {
+        return com.winlator.cmod.ui.controllertest.ControllerTestBus.active;
+    }
+
     private void createNotificationChannel() {
         String name = "Winlator";
         String description = com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_winlator_xserver_messages);
@@ -101,6 +112,91 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     protected void onResume() {
         super.onResume();
         com.winlator.cmod.stores.StoreSessions.resumeForLibrary();
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
+        int src = event.getSource();
+        boolean joystickish =
+                (src & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK ||
+                (src & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD;
+        if (controllerTestArmed() && joystickish
+                && com.winlator.cmod.inputcontrols.ExternalController.isGameController(event.getDevice())) {
+            controllerTestController.updateStateFromMotionEvent(event);
+            controllerTestPublishSnapshot(event.getDevice());
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (controllerTestArmed()
+                && com.winlator.cmod.inputcontrols.ExternalController.isGameController(event.getDevice())) {
+            if (event.getRepeatCount() == 0) controllerTestController.updateStateFromKeyEvent(event);
+            int kc = event.getKeyCode();
+            if (kc == android.view.KeyEvent.KEYCODE_BUTTON_MODE || kc == android.view.KeyEvent.KEYCODE_HOME) {
+                controllerTestGuideDown = event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+            }
+            controllerTestPublishSnapshot(event.getDevice());
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void controllerTestPublishSnapshot(android.view.InputDevice device) {
+        com.winlator.cmod.inputcontrols.GamepadState st = controllerTestController.state;
+        int battery = -1;
+        if (device != null && Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.os.Bundle bs = device.getBatteryState();
+                if (bs != null && bs.containsKey(android.os.BatteryManager.EXTRA_LEVEL)) {
+                    int level = bs.getInt(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = bs.getInt(android.os.BatteryManager.EXTRA_SCALE, 100);
+                    if (level >= 0 && scale > 0) battery = Math.round(level * 100f / scale);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean hasVibrator = false;
+        if (device != null && Build.VERSION.SDK_INT >= 31) {
+            android.os.Vibrator vib = device.getVibrator();
+            hasVibrator = vib != null && vib.hasVibrator();
+        }
+        controllerTestLastDeviceId = device != null ? device.getId() : -1;
+        com.winlator.cmod.ui.controllertest.ControllerTestBus.INSTANCE.setSnapshot(
+                new com.winlator.cmod.ui.controllertest.ControllerTestSnapshot(
+                        st.buttons & 0xFFFF,
+                        st.dpad[0], st.dpad[1], st.dpad[2], st.dpad[3],
+                        st.thumbLX, st.thumbLY, st.thumbRX, st.thumbRY,
+                        st.triggerL, st.triggerR,
+                        controllerTestGuideDown,
+                        controllerTestLastDeviceId,
+                        device != null ? device.getName() : "",
+                        com.winlator.cmod.ui.controllertest.ControllerTestVisualizerKt
+                                .classifyPadArt(device).ordinal(),
+                        battery,
+                        hasVibrator,
+                        false
+                )
+        );
+    }
+
+    private void controllerTestIdentify() {
+        android.os.Vibrator vib = null;
+        if (controllerTestLastDeviceId >= 0 && Build.VERSION.SDK_INT >= 31) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(controllerTestLastDeviceId);
+            if (device != null) vib = device.getVibrator();
+        }
+        if (vib == null || !vib.hasVibrator()) {
+            vib = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+        }
+        if (vib == null || !vib.hasVibrator()) return;
+        if (Build.VERSION.SDK_INT >= 26) {
+            vib.vibrate(android.os.VibrationEffect.createOneShot(400, 255));
+        } else {
+            vib.vibrate(400);
+        }
     }
 
     @Override
@@ -124,6 +220,18 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         }
 
         super.onCreate(savedInstanceState);
+        // Input Controls controller test bus: reset the throwaway pad on open, drop the snapshot on close.
+        com.winlator.cmod.ui.controllertest.ControllerTestBus.onActiveChanged =
+                active -> {
+                    if (active) {
+                        controllerTestController.state.copy(new com.winlator.cmod.inputcontrols.GamepadState());
+                        controllerTestController.remappedState.copy(new com.winlator.cmod.inputcontrols.GamepadState());
+                        controllerTestGuideDown = false;
+                    } else {
+                        com.winlator.cmod.ui.controllertest.ControllerTestBus.INSTANCE.setSnapshot(null);
+                    }
+                };
+        com.winlator.cmod.ui.controllertest.ControllerTestBus.onIdentify = this::controllerTestIdentify;
         com.winlator.cmod.ui.UiStrings.install(this);
         com.winlator.cmod.ui.toast.ForegroundActivityTracker.install(getApplication());
         orientationLocked = sharedPreferences.getBoolean(PREF_ORIENTATION_LOCKED, false);

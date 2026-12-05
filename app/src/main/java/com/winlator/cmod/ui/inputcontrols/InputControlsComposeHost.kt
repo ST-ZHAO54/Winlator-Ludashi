@@ -67,6 +67,7 @@ import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.LandscapeMainNavigation
 import com.winlator.cmod.ui.theme.WinZTheme
+import com.winlator.cmod.ui.controllertest.ControllerTestDialog
 import kotlin.math.roundToInt
 
 @Immutable
@@ -161,6 +162,7 @@ private fun InputControlsScreen(model: InputControlsModel, callbacks: InputContr
                     item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
                     item { TransferActions(callbacks) }
                     item { EditorButton(callbacks) }
+                    item { ToolsSection() }
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -199,6 +201,7 @@ private fun PortraitContent(model: InputControlsModel, selectedName: String, cal
         item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
         item { TransferActions(callbacks) }
         item { EditorButton(callbacks) }
+        item { ToolsSection() }
         item {
             Text(
                 uiStr(R.string.ui_external_controllers),
@@ -261,6 +264,28 @@ private fun EditorButton(callbacks: InputControlsCallbacks) {
         Spacer(Modifier.width(10.dp))
         Text(uiStr(R.string.controls_editor), style = MaterialTheme.typography.titleMedium)
     }
+}
+
+@Composable
+private fun ToolsSection() {
+    var showTest by remember { mutableStateOf(false) }
+    var showGyro by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = { showTest = true },
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) { Icon(Icons.Outlined.Gamepad, null); Spacer(Modifier.width(8.dp)); Text("Controller test") }
+        OutlinedButton(
+            onClick = { showGyro = true },
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) { Text("Gyro calibration") }
+    }
+    if (showTest) ControllerTestDialog { showTest = false }
+    if (showGyro) GyroCalibrationDialog { showGyro = false }
 }
 
 @Composable
