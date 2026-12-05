@@ -340,8 +340,6 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             int menuItemId;
             if (selectedMenuItemId > 0) {
                 menuItemId = selectedMenuItemId;
-            } else if (com.winlator.cmod.ui.library.HomeStyle.load(this) == com.winlator.cmod.ui.library.HomeStyle.CONSOLE) {
-                menuItemId = R.id.main_menu_shortcuts;
             } else {
                 List<Shortcut> shortcuts = containerManager.loadShortcuts();
                 menuItemId = (shortcuts != null && !shortcuts.isEmpty())
