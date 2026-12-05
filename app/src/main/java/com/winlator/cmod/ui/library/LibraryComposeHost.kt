@@ -307,6 +307,7 @@ object LibraryComposeHost {
                                 if (homeStyle.value == HomeStyle.CONSOLE) {
                                     ConsoleHome(merged, combined, showAddGames) {
                                         homeStyle.value = HomeStyle.STANDARD
+                                        HomeStyle.save(context, HomeStyle.STANDARD)
                                     }
                                 } else {
                                     LibraryRootWithoutEmptyDescription(merged, grid.value, query.value, selectedShortcutPath, combined, showAddGames, steamFilterAvailable)
