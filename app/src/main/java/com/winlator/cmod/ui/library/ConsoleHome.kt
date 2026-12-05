@@ -89,6 +89,7 @@ enum class HomeStyle {
 
     companion object {
         private const val KEY = "home-style"
+        @JvmStatic
         fun load(context: Context): HomeStyle =
             runCatching { valueOf(prefs(context).getString(KEY, CONSOLE.name)!!) }.getOrDefault(CONSOLE)
         fun save(context: Context, style: HomeStyle) {
