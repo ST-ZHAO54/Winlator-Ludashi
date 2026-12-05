@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -586,7 +584,6 @@ private fun RecentShelf(
     ) {
         itemsIndexed(games, key = { _, it -> it.id }) { i, item ->
             val on = i == selected
-            val scale by animateFloatAsState(if (on) 1.04f else 1f, label = "recent-card")
             val border = when {
                 on && focused -> BorderStroke(3.dp, FOCUS)
                 on -> BorderStroke(3.dp, ACCENT)
@@ -594,7 +591,6 @@ private fun RecentShelf(
             }
             Column(
                 Modifier.width(cardWidth)
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(i) }
                     .border(border, RoundedCornerShape(12.dp))
@@ -624,10 +620,8 @@ private fun ShortcutCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val scale by animateFloatAsState(if (selected) 1.03f else 1f, label = "shortcut-card")
     Column(
         modifier.height(84.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(16.dp))
             .background(color)
             .then(if (selected) Modifier.border(BorderStroke(3.dp, FOCUS), RoundedCornerShape(16.dp)) else Modifier)
