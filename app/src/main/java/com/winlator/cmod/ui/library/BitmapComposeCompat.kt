@@ -105,39 +105,6 @@ internal val LocalShowUninstalled = androidx.compose.runtime.compositionLocalOf<
 
 internal fun Bitmap.asImageBitmap(): ImageBitmap = this.composeAsImageBitmap()
 
-/** The "add games" chooser shared by the standard library and the console home. */
-@Composable
-internal fun LibraryAddGamesSheet(showAddGames: MutableState<Boolean>, activity: MainActivity?) {
-    var showAndroidPicker by remember { mutableStateOf(false) }
-    if (showAndroidPicker) AndroidGamePickerDialog(onDismiss = { showAndroidPicker = false })
-    if (showAddGames.value) {
-        ModalBottomSheet(
-            onDismissRequest = { showAddGames.value = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = null
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                LibraryAddGamesChoice(uiStr(R.string.library_add_stores), Icons.Outlined.Storefront) {
-                    showAddGames.value = false
-                    activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
-                }
-                LibraryAddGamesChoice(uiStr(R.string.library_add_file_manager), Icons.Outlined.FolderOpen) {
-                    showAddGames.value = false
-                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
-                }
-                LibraryAddGamesChoice(uiStr(R.string.android_games_add), Icons.Outlined.PhoneAndroid) {
-                    showAddGames.value = false
-                    showAndroidPicker = true
-                }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun LibraryRoot(
     items: List<LibraryItem>,
@@ -180,7 +147,34 @@ internal fun LibraryRoot(
         }
     }
 
-    LibraryAddGamesSheet(showAddGames, activity)
+    var showAndroidPicker by remember { mutableStateOf(false) }
+    if (showAndroidPicker) AndroidGamePickerDialog(onDismiss = { showAndroidPicker = false })
+    if (showAddGames.value) {
+        ModalBottomSheet(
+            onDismissRequest = { showAddGames.value = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = null
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LibraryAddGamesChoice(uiStr(R.string.library_add_stores), Icons.Outlined.Storefront) {
+                    showAddGames.value = false
+                    activity?.startActivity(Intent(activity, com.winlator.cmod.steam.StoresActivity::class.java))
+                }
+                LibraryAddGamesChoice(uiStr(R.string.library_add_file_manager), Icons.Outlined.FolderOpen) {
+                    showAddGames.value = false
+                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
+                }
+                LibraryAddGamesChoice(uiStr(R.string.android_games_add), Icons.Outlined.PhoneAndroid) {
+                    showAddGames.value = false
+                    showAndroidPicker = true
+                }
+            }
+        }
+    }
 
     if (landscape && visible.isNotEmpty() && !grid) {
         var menu by remember { mutableStateOf<LibraryItem?>(null) }
