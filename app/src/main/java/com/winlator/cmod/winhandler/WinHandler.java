@@ -174,6 +174,11 @@ public class WinHandler {
     public static final int GYRO_MODE_DEFAULT = GYRO_MODE_RATE;
 
     private static final float GYRO_AXIS_EPSILON = 0.001f; // don't re-inject for sub-noise changes
+    // Speed (rad/s, before the sensitivity gain) at which the low-pass is fully "released" for a
+    // flick. 2 rad/s ~= 115 deg/s: quick aim moves, not slow drifting.
+    private static final float GYRO_FAST_SPEED = 2.0f;
+    // Fraction of the low-pass discarded at full flick speed. 0 = old fixed smoothing, 1 = none.
+    private static final float GYRO_FAST_SMOOTHING_RELEASE = 0.6f;
     // rad/s * sensitivity -> pixels per sensor sample in mouse mode. Picked so sensitivity 2.0 gives
     // roughly the same "feel" as the right-stick path at the SENSOR_DELAY_GAME (~50 Hz) sample rate.
     private static final float GYRO_MOUSE_SCALE = 12.0f;
@@ -208,10 +213,29 @@ public class WinHandler {
         gyroStep = clamp(dt, 0.001f, 0.05f) / GYRO_REFERENCE_DT;
     }
 
-    /** The per-sample low-pass factor equivalent to gyroSmoothing at the reference rate. */
-    private float gyroSmoothingForStep() {
+    /**
+     * The per-sample low-pass factor equivalent to gyroSmoothing at the reference rate.
+     *
+     * [speed] is how fast the aim is moving, 0 (still) .. 1 (a full-deflection flick). Fast motion
+     * releases part of the filter so flicks don't lag behind the hand; slow motion keeps all of it
+     * so fine aim doesn't jitter.
+     */
+    private float gyroSmoothingForStep(float speed) {
         float smoothing = gyroSmoothing;
-        return smoothing <= 0.0f ? 0.0f : (float) Math.pow(smoothing, gyroStep);
+        if (smoothing <= 0.0f) return 0.0f;
+        float fast = clamp(speed, 0.0f, 1.0f);
+        return (float) Math.pow(smoothing, gyroStep) * (1.0f - GYRO_FAST_SMOOTHING_RELEASE * fast);
+    }
+
+    /**
+     * Soft deadzone: subtracts the threshold instead of zeroing everything below it, so the stick
+     * leaves centre from 0 instead of jumping straight to the threshold value.
+     */
+    private static float softDeadzone(float value, float deadzone) {
+        if (deadzone <= 0.0f) return value;
+        float magnitude = Math.abs(value);
+        if (magnitude <= deadzone) return 0.0f;
+        return value > 0.0f ? magnitude - deadzone : deadzone - magnitude;
     }
     private volatile boolean gyroInvertX = false;
     private volatile boolean gyroInvertY = false;
@@ -1099,10 +1123,8 @@ public class WinHandler {
         // fine — don't "fix" it by moving the edge into the input event path.
         updateGyroActivation();
 
-        if (Math.abs(rawGyroX) < gyroDeadzone)
-            rawGyroX = 0.0f;
-        if (Math.abs(rawGyroY) < gyroDeadzone)
-            rawGyroY = 0.0f;
+        rawGyroX = softDeadzone(rawGyroX, gyroDeadzone);
+        rawGyroY = softDeadzone(rawGyroY, gyroDeadzone);
 
         if (gyroInvertX)
             rawGyroX = -rawGyroX;
@@ -1114,10 +1136,14 @@ public class WinHandler {
             return;
         }
 
+        // Captured before the sensitivity gain so the flick detection doesn't depend on the user's
+        // sensitivity setting.
+        final float gyroSpeed = Math.max(Math.abs(rawGyroX), Math.abs(rawGyroY));
+
         rawGyroX *= gyroSensitivity;
         rawGyroY *= gyroSensitivity;
 
-        final float smoothing = gyroSmoothingForStep();
+        final float smoothing = gyroSmoothingForStep(gyroSpeed / GYRO_FAST_SPEED);
         smoothedGyroX = (smoothedGyroX * smoothing) + (rawGyroX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (rawGyroY * (1.0f - smoothing));
 
@@ -1191,10 +1217,8 @@ public class WinHandler {
         // Same setting as rate mode, reinterpreted: here it's a dead CONE around the captured centre
         // rather than a minimum rate, so the stock 0.05 reads as ~2.9 degrees of slop. One setting on
         // purpose — a second "orientation deadzone" would be one more knob describing the same hand.
-        if (Math.abs(deltaX) < gyroDeadzone)
-            deltaX = 0.0f;
-        if (Math.abs(deltaY) < gyroDeadzone)
-            deltaY = 0.0f;
+        deltaX = softDeadzone(deltaX, gyroDeadzone);
+        deltaY = softDeadzone(deltaY, gyroDeadzone);
 
         if (gyroInvertX)
             deltaX = -deltaX;
@@ -1204,7 +1228,8 @@ public class WinHandler {
         deltaX *= gyroSensitivity * GYRO_ORIENTATION_STICK_GAIN;
         deltaY *= gyroSensitivity * GYRO_ORIENTATION_STICK_GAIN;
 
-        final float smoothing = gyroSmoothingForStep();
+        // Already in stick units, so 1.0 is a full-deflection flick.
+        final float smoothing = gyroSmoothingForStep(Math.max(Math.abs(deltaX), Math.abs(deltaY)));
         smoothedGyroX = (smoothedGyroX * smoothing) + (deltaX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (deltaY * (1.0f - smoothing));
 
@@ -1366,7 +1391,8 @@ public class WinHandler {
             return;
         }
 
-        final float smoothing = gyroSmoothingForStep();
+        final float smoothing = gyroSmoothingForStep(
+                Math.max(Math.abs(rawGyroX), Math.abs(rawGyroY)) / GYRO_FAST_SPEED);
         smoothedGyroX = (smoothedGyroX * smoothing) + (rawGyroX * (1.0f - smoothing));
         smoothedGyroY = (smoothedGyroY * smoothing) + (rawGyroY * (1.0f - smoothing));
 
