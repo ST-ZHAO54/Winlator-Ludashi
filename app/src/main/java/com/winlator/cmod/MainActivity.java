@@ -147,17 +147,6 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     private void controllerTestPublishSnapshot(android.view.InputDevice device) {
         com.winlator.cmod.inputcontrols.GamepadState st = controllerTestController.state;
         int battery = -1;
-        if (device != null && Build.VERSION.SDK_INT >= 29) {
-            try {
-                android.os.Bundle bs = device.getBatteryState();
-                if (bs != null && bs.containsKey(android.os.BatteryManager.EXTRA_LEVEL)) {
-                    int level = bs.getInt(android.os.BatteryManager.EXTRA_LEVEL, -1);
-                    int scale = bs.getInt(android.os.BatteryManager.EXTRA_SCALE, 100);
-                    if (level >= 0 && scale > 0) battery = Math.round(level * 100f / scale);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
         boolean hasVibrator = false;
         if (device != null && Build.VERSION.SDK_INT >= 31) {
             android.os.Vibrator vib = device.getVibrator();
