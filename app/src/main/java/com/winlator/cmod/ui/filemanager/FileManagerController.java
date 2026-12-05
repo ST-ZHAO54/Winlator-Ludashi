@@ -80,8 +80,7 @@ public class FileManagerController {
         this.modelSink = modelSink;
         containerManager = new ContainerManager(activity);
 
-        File startDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        if (!startDir.exists()) startDir = Environment.getExternalStorageDirectory();
+        File startDir = Environment.getExternalStorageDirectory();
         currentDriveRoot = inferDriveRoot(startDir);
         currentDir = startDir;
     }
@@ -293,8 +292,7 @@ public class FileManagerController {
     private void handleDriveOptionSelected(String id) {
         if (DRIVE_ID_D.equals(id)) {
             File dRoot = Environment.getExternalStorageDirectory();
-            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            openDrive(downloads.exists() ? downloads : dRoot, dRoot);
+            openDrive(dRoot, dRoot);
         } else if (DRIVE_ID_C.equals(id)) {
             handleDriveCSelection();
         } else if (DRIVE_ID_Z.equals(id)) {
