@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project(Winlator)
 
+# 16 KB page size devices reject 4 KB-aligned ELF segments; pin the alignment for every
+# target in this tree, including the bundled patchelf/adrenotools subprojects.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    add_link_options("-Wl,-z,max-page-size=16384")
+endif()
+
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function-declaration")
 
 add_subdirectory(OpenXR-SDK)

@@ -285,18 +285,13 @@ public class OnboardingActivity extends AppCompatActivity {
         io.execute(() -> {
             try {
                 String url = preferences.getString("downloadable_contents_url", ContentsManager.REMOTE_PROFILES);
-                try (Response response = http.newCall(new Request.Builder().url(url).build()).execute()) {
-                    if (response.isSuccessful() && response.body() != null) {
-                        contentsManager.setRemoteProfiles(response.body().string());
-                    }
-                }
+                String json = com.winlator.cmod.contents.Downloader.downloadString(url);
+                if (json != null) contentsManager.setRemoteProfiles(json);
             } catch (Exception ignored) {
             }
-            try (Response response = http.newCall(new Request.Builder()
-                    .url(ContentsManager.FREEDRENO_RELEASES).build()).execute()) {
-                if (response.isSuccessful() && response.body() != null) {
-                    contentsManager.setFreedrenoReleases(response.body().string());
-                }
+            try {
+                String releases = com.winlator.cmod.contents.Downloader.downloadString(ContentsManager.FREEDRENO_RELEASES);
+                if (releases != null) contentsManager.setFreedrenoReleases(releases);
             } catch (Exception error) {
                 android.util.Log.w("OnboardingActivity", "Unable to load Freedreno releases", error);
             }

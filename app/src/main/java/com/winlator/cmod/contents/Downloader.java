@@ -56,24 +56,43 @@ public class Downloader {
         } finally { active.decrementAndGet(); com.winlator.cmod.core.ContainerSessionGate.transferred(); }
     }
 
-    public static String downloadString(String address) {
-        try {
-            URL url = new URL(address);
-            URLConnection connection = url.openConnection();
-            connection.connect();
+    /**
+     * GitHub raw is commonly unreachable in mainland China. Keep the original URL first, then
+     * retry through a CDN mirror so catalog pages still load.
+     */
+    private static String[] mirrorCandidates(String address) {
+        String prefix = "https://raw.githubusercontent.com/";
+        if (!address.startsWith(prefix)) return new String[]{address};
+        String rest = address.substring(prefix.length());
+        int a = rest.indexOf('/');
+        int b = a < 0 ? -1 : rest.indexOf('/', a + 1);
+        int c = b < 0 ? -1 : rest.indexOf('/', b + 1);
+        if (c < 0) return new String[]{address};
+        String jsdelivr = "https://cdn.jsdelivr.net/gh/" + rest.substring(0, a) + "/" + rest.substring(a + 1, b)
+                + "@" + rest.substring(b + 1, c) + "/" + rest.substring(c + 1);
+        return new String[]{address, jsdelivr, "https://ghfast.top/" + address};
+    }
 
-            InputStream input = url.openStream();
-            BufferedReader reader = new BufferedReader(new InputStreamReader(input));
-            StringBuilder sb = new StringBuilder();
-            String line = null;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line).append("\n");
+    public static String downloadString(String address) {
+        for (String candidate : mirrorCandidates(address)) {
+            try {
+                URL url = new URL(candidate);
+                URLConnection connection = url.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                try (InputStream input = connection.getInputStream();
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(input))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line).append("\n");
+                    }
+                    return sb.toString();
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-            reader.close();
-            return sb.toString();
-        } catch (Exception e) {
-            e.printStackTrace();
-            return null;
         }
+        return null;
     }
 }
