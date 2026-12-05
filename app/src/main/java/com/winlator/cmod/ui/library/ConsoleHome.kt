@@ -270,13 +270,7 @@ internal fun ConsoleHome(
 
     val focus = remember { FocusRequester() }
     fun takeFocus() = runCatching { focus.requestFocus() }
-    // The ComposeView may not own window focus on the first frames; retry briefly.
-    LaunchedEffect(Unit) {
-        repeat(3) {
-            takeFocus()
-            kotlinx.coroutines.delay(250)
-        }
-    }
+    LaunchedEffect(Unit) { takeFocus() }
     LaunchedEffect(menuTitle, showAddGames.value) {
         if (menuTitle == null && !showAddGames.value) takeFocus()
     }
