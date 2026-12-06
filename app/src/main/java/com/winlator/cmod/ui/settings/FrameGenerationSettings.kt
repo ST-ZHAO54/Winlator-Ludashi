@@ -103,15 +103,15 @@ fun FrameGenerationSettings(
         if (enabled) {
             SettingsDivider()
             val targetLabels = linkedMapOf(
-                -1 to "Automatic (display)",
-                0 to "Fixed multiplier",
-                60 to "Adaptive 60 FPS",
-                90 to "Adaptive 90 FPS",
-                120 to "Adaptive 120 FPS",
-                144 to "Adaptive 144 FPS",
-                165 to "Adaptive 165 FPS",
+                -1 to uiStr(R.string.sidebar_automatic_display),
+                0 to uiStr(R.string.ui_fixed_multiplier),
+                60 to uiStr(R.string.sidebar_adaptive_60_fps),
+                90 to uiStr(R.string.sidebar_adaptive_90_fps),
+                120 to uiStr(R.string.sidebar_adaptive_120_fps),
+                144 to uiStr(R.string.sidebar_adaptive_144_fps),
+                165 to uiStr(R.string.sidebar_adaptive_165_fps),
             )
-            SettingChoice(uiStr(R.string.ui_generation_mode), targetLabels[targetRate] ?: "Fixed multiplier", targetLabels.values.toList()) { selected ->
+            SettingChoice(uiStr(R.string.ui_generation_mode), targetLabels[targetRate] ?: uiStr(R.string.ui_fixed_multiplier), targetLabels.values.toList()) { selected ->
                 onTargetRateChanged(targetLabels.entries.firstOrNull { it.value == selected }?.key ?: 0)
             }
             if (targetRate == 0) {
@@ -122,9 +122,14 @@ fun FrameGenerationSettings(
                 }
             }
             SettingsDivider()
-            val qualityLabels = linkedMapOf(40 to "Ultra Performance", 50 to "Performance", 70 to "Balanced", 100 to "Quality")
+            val qualityLabels = linkedMapOf(
+                40 to uiStr(R.string.ui_ultra_performance),
+                50 to uiStr(R.string.performance),
+                70 to uiStr(R.string.profile_balanced),
+                100 to uiStr(R.string.ui_quality)
+            )
             val nearestQuality = qualityLabels.keys.minByOrNull { kotlin.math.abs(it - flowScale) } ?: 70
-            SettingChoice(uiStr(R.string.ui_quality_preset), qualityLabels[nearestQuality] ?: "Balanced", qualityLabels.values.toList()) { selected ->
+            SettingChoice(uiStr(R.string.ui_quality_preset), qualityLabels[nearestQuality] ?: uiStr(R.string.profile_balanced), qualityLabels.values.toList()) { selected ->
                 onFlowScaleChanged(qualityLabels.entries.firstOrNull { it.value == selected }?.key ?: 70)
             }
         }

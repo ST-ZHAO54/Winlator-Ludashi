@@ -102,9 +102,9 @@ fun ControllerTestDialog(onDismiss: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     ControllerTestPanel(
                         snapshot = snap,
-                        title = "Test your controller",
+                        title = com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_test_controller),
                         subtitle = snap?.deviceName?.takeIf { it.isNotEmpty() }
-                            ?: (padName ?: "Press any button on your controller"),
+                            ?: (padName ?: com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.press_any_button_on_your_controller)),
                         resetKey = Unit,
                         manualArt = manualArt,
                         onArtChange = { manualArt = it },
@@ -114,7 +114,7 @@ fun ControllerTestDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().heightIn(max = panelMax),
                         nameHint = padName,
                     )
-                    TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+                    TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_close)) }
                 }
             }
         }

@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.LandscapeMainNavigation
@@ -128,7 +129,7 @@ object InputControlsComposeHost {
 private fun InputControlsScreen(model: InputControlsModel, callbacks: InputControlsCallbacks) {
     var showBlocked by remember { mutableStateOf(false) }
     val visible = model.controllers.filter { showBlocked || !it.blocked }
-    val selectedName = model.profiles.firstOrNull { it.id == model.selectedProfileId }?.name ?: "-- Select Profile --"
+    val selectedName = model.profiles.firstOrNull { it.id == model.selectedProfileId }?.name ?: uiStr(R.string.ui_select_profile)
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     val activity = LocalContext.current as? MainActivity
@@ -275,14 +276,30 @@ private fun ToolsSection() {
             onClick = { showTest = true },
             modifier = Modifier.weight(1f).height(48.dp),
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) { Icon(Icons.Outlined.Gamepad, null); Spacer(Modifier.width(8.dp)); Text("Controller test") }
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            contentPadding = PaddingValues(horizontal = 8.dp)
+        ) {
+            Text(
+                uiStr(R.string.ui_controller_control),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         OutlinedButton(
             onClick = { showGyro = true },
             modifier = Modifier.weight(1f).height(48.dp),
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) { Text("Gyro calibration") }
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            contentPadding = PaddingValues(horizontal = 8.dp)
+        ) {
+            Text(
+                uiStr(R.string.ui_gyro_control),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
     if (showTest) ControllerTestDialog { showTest = false }
     if (showGyro) GyroCalibrationDialog { showGyro = false }
@@ -378,7 +395,7 @@ private fun EmptyControllers() {
 
 @Composable
 private fun BlockedFilter(show: Boolean, onChange: (Boolean) -> Unit) {
-    androidx.compose.material3.FilterChip(selected = show, onClick = { onChange(!show) }, label = { Text("Show blocked devices") })
+    androidx.compose.material3.FilterChip(selected = show, onClick = { onChange(!show) }, label = { Text(uiStr(R.string.ui_show_blocked_devices)) })
 }
 
 @Composable
@@ -399,12 +416,12 @@ private fun ControllerCard(controller: InputControllerItem, callbacks: InputCont
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(controller.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (controller.blocked) "Blocked" else uiStr(R.string.ui_1_s_bindings, controller.bindings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (controller.blocked) uiStr(R.string.ui_blocked) else uiStr(R.string.ui_1_s_bindings, controller.bindings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Device options") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, uiStr(R.string.ui_device_options)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (controller.blocked) "Unblock device" else "Block device") }, onClick = { menu = false; callbacks.onToggleControllerBlocked(controller.index) })
+                    DropdownMenuItem(text = { Text(if (controller.blocked) uiStr(R.string.ui_unblock_device) else uiStr(R.string.ui_block_device)) }, onClick = { menu = false; callbacks.onToggleControllerBlocked(controller.index) })
                     if (controller.bindings > 0) DropdownMenuItem(text = { Text(uiStr(R.string.ui_remove_controller)) }, onClick = { menu = false; callbacks.onRemoveController(controller.index) })
                 }
             }

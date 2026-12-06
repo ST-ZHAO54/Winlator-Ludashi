@@ -98,4 +98,21 @@
         <item>Left stick click (L3)</item>
         <item>Right stick click (R3)</item>
     </string-array>
+    <string name="gyro_dialog_hint">Hold the device completely still while it samples the gyroscope. The measured drift is subtracted from gyro input.</string>
+    <string name="gyro_calibrate_button">Calibrate</string>
+    <string name="gyro_calibrated_negligible">Calibrated — drift was negligible</string>
+    <string name="gyro_calibrated_bias">Calibrated — bias (%1$.3f, %2$.3f) rad/s</string>
+    <string name="ui_later">Later</string>
+    <string name="ui_test_controller">Test your controller</string>
+    <string name="ui_live_input">Live input</string>
+    <string name="ui_press_button_on_pad">Press a button on the pad…</string>
+    <string name="ui_battery_pct">Battery %1$d%%</string>
+    <string name="ui_last_input">Last input</string>
+    <string name="ui_left_stick">Left stick</string>
+    <string name="ui_right_stick">Right stick</string>
+    <string name="ui_triggers_lr">Triggers L·R</string>
+    <string name="ui_all_inputs_registering">All inputs registering (%1$d tested)</string>
+    <string name="ui_inputs_verified">%1$d / %2$d inputs verified</string>
+    <string name="ui_identify">Identify</string>
+    <string name="ui_auto_detect">Auto-detect</string>
 </resources>

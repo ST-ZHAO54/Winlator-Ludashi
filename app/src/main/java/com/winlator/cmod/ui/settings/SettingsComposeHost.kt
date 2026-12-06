@@ -101,7 +101,6 @@ import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.LandscapeMainNavigation
 import com.winlator.cmod.ui.theme.WinZTheme
-import com.winlator.cmod.ui.theme.WinlatorThemePreferenceCard
 import kotlin.math.roundToInt
 
 @Immutable
@@ -207,7 +206,7 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
         AlertDialog(
             onDismissRequest = { updateNotice = null },
             icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-            title = { Text("Update available") },
+            title = { Text(uiStr(R.string.ui_update_available)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(available.title, style = MaterialTheme.typography.titleMedium)
@@ -220,9 +219,9 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
                     updateNotice = null
                     openedUpdater = true
                     activity?.let { UpstreamUpdates.show(it, onDismiss = {}, initial = available) }
-                }) { Text("View update") }
+                }) { Text(uiStr(R.string.ui_view_update)) }
             },
-            dismissButton = { TextButton(onClick = { updateNotice = null }) { Text("Later") } }
+            dismissButton = { TextButton(onClick = { updateNotice = null }) { Text(uiStr(R.string.ui_later)) } }
         )
     }
     val storage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -243,16 +242,7 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
     }
 
     var showAppearanceSubmenu by remember { mutableStateOf(false) }
-    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
-    val currentThemeKey = prefs.getString(
-        com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
-        com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
-    ) ?: com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
-    val currentThemeSubtitle = when (currentThemeKey) {
-        com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON -> "Cyber Neon (赛博霓虹)"
-        com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT -> "Aurora Light (极光浅色)"
-        else -> "Frosted Dark (暗夜毛玻璃)"
-    }
+    val currentThemeSubtitle = com.winlator.cmod.ui.theme.WinlatorThemeManager.currentTheme().displayName
 
     if (showAppearanceSubmenu) {
         AppearanceSubmenu(activity = activity, onBack = { showAppearanceSubmenu = false })
@@ -270,7 +260,7 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
             item("appearance-entry") {
                 NavigationRow(
                     icon = Icons.Outlined.Palette,
-                    title = "主题与外观 / Theme & Appearance",
+                    title = "主题与外观",
                     subtitle = currentThemeSubtitle
                 ) {
                     showAppearanceSubmenu = true
@@ -441,14 +431,7 @@ private fun SectionTitle(text: String) {
 private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
-    var currentTheme by remember {
-        mutableStateOf(
-            prefs.getString(
-                com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
-                com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
-            ) ?: com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
-        )
-    }
+    val currentTheme = com.winlator.cmod.ui.theme.WinlatorThemeManager.currentTheme()
     var enableBlur by remember {
         mutableStateOf(prefs.getBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, true))
     }
@@ -464,23 +447,28 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
         )
     }
 
-    val themeOptions = remember {
-        listOf(
-            com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK to "暗夜毛玻璃 (Frosted Dark)",
-            com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON to "赛博霓虹 (Cyber Neon)",
-            com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT to "极光浅色 (Aurora Light)"
-        )
-    }
+    val themeOptions = com.winlator.cmod.ui.theme.WinlatorThemeType.values().toList()
 
     val glassColor = when (currentTheme) {
-        com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON -> ComposeColor(0xB3161124)
-        com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT -> ComposeColor(0xB3F4F7FA)
-        else -> ComposeColor(0xB3121418)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.CYBER_NEON -> ComposeColor(0xB3161124)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.AURORA_LIGHT -> ComposeColor(0xB3F4F7FA)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.WHITE -> ComposeColor(0xCCF4F7FA)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.AMOLED -> ComposeColor(0xCC080808)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.BLUE -> ComposeColor(0xCC0C1320)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.RED -> ComposeColor(0xCC160B0D)
+        com.winlator.cmod.ui.theme.WinlatorThemeType.PURPLE -> ComposeColor(0xCC17111E)
+        else -> ComposeColor(0xCC121418)
     }
-    val glassTextColor = if (currentTheme == com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT) {
+    val glassTextColor = if (currentTheme == com.winlator.cmod.ui.theme.WinlatorThemeType.AURORA_LIGHT ||
+        currentTheme == com.winlator.cmod.ui.theme.WinlatorThemeType.WHITE) {
         ComposeColor(0xFF1A1D21)
     } else {
         ComposeColor.White
+    }
+
+    fun showBackdrop() {
+        activity?.findViewById<com.winlator.cmod.ui.GlassBackdropView>(R.id.BottomGlassBackdrop)?.visibility =
+            if (enableBlur && currentTheme.blurTheme) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     Column(
@@ -498,7 +486,7 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = null)
             }
             Text(
-                text = "主题与外观 / Theme & Appearance",
+                text = "主题与外观",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -580,36 +568,39 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
                 }
             }
 
-            // 区块一：主题风格
+            // 区块一：主题风格（毛玻璃 + 经典主题统一列表）
             SectionTitle("主题风格")
             GroupCard {
                 Column {
-                    themeOptions.forEachIndexed { index, (key, label) ->
+                    themeOptions.forEachIndexed { index, theme ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (currentTheme != key) {
-                                        currentTheme = key
-                                        prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
-                                        activity?.recreate()
-                                    }
+                                    com.winlator.cmod.ui.theme.WinlatorThemeManager.setTheme(context, theme)
+                                    showBackdrop()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
-                                selected = currentTheme == key,
+                                selected = currentTheme == theme,
                                 onClick = {
-                                    if (currentTheme != key) {
-                                        currentTheme = key
-                                        prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
-                                        activity?.recreate()
-                                    }
+                                    com.winlator.cmod.ui.theme.WinlatorThemeManager.setTheme(context, theme)
+                                    showBackdrop()
                                 }
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Column(Modifier.weight(1f)) {
+                                Text(theme.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    theme.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         if (index < themeOptions.lastIndex) GroupDivider()
                     }
@@ -623,6 +614,7 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
                     ToggleRow("启用模糊特效", enableBlur) { checked ->
                         enableBlur = checked
                         prefs.edit().putBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, checked).apply()
+                        showBackdrop()
                     }
                     GroupDivider()
                     Column(
@@ -652,6 +644,8 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
                                 )
                                 blurRadius = clamped
                                 prefs.edit().putInt(com.winlator.cmod.ui.BlurHelper.PREF_BLUR_RADIUS, clamped).apply()
+                                activity?.findViewById<com.winlator.cmod.ui.GlassBackdropView>(R.id.BottomGlassBackdrop)
+                                    ?.setBlurRadius(clamped * context.resources.displayMetrics.density)
                             },
                             valueRange = com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS.toFloat()..com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS.toFloat(),
                             steps = com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS - com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS - 1

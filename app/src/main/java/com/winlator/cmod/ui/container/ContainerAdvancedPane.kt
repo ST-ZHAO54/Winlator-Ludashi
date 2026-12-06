@@ -36,8 +36,14 @@ private val advancedComponents = listOf(
 internal fun ContainerAdvancedPane(containerId: Int) {
     val context = LocalContext.current
     val container = remember(containerId) { ContainerManager(context).getContainerById(containerId) } ?: return
-    var page by remember { mutableStateOf("Environment") }
-    val pages = listOf("Environment", "Components", "Startup & Input", "CPU")
+    val pageKeys = listOf("Environment", "Components", "Startup & Input", "CPU")
+    val pageLabels = listOf(
+        com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_environment),
+        com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_components),
+        com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_startup_input),
+        "CPU"
+    )
+    var page by remember { mutableStateOf(pageKeys[0]) }
     var environment by remember(container.getEnvVars()) { mutableStateOf(container.getEnvVars()) }
     val components = remember(container.getWinComponents()) {
         mutableStateMapOf<String, Int>().apply { putAll(parseComponents(container.getWinComponents())) }
@@ -72,7 +78,15 @@ internal fun ContainerAdvancedPane(containerId: Int) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsCard { SettingChoice(uiStr(R.string.advanced), page, pages) { page = it } }
+        SettingsCard {
+            SettingChoice(
+                uiStr(R.string.advanced),
+                pageLabels[pageKeys.indexOf(page).coerceAtLeast(0)],
+                pageLabels
+            ) { selected ->
+                page = pageKeys.getOrElse(pageLabels.indexOf(selected)) { pageKeys[0] }
+            }
+        }
         when (page) {
             "Environment" -> EnvironmentVariablesEditor(environment, onChanged = {
                 environment = it

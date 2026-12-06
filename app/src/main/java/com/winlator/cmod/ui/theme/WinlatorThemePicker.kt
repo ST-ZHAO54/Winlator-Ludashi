@@ -202,6 +202,18 @@ internal data class ThemePreviewColors(
 )
 
 internal fun winlatorThemePreview(theme: WinlatorThemeType): ThemePreviewColors = when (theme) {
+    WinlatorThemeType.FROSTED_DARK -> ThemePreviewColors(
+        background = Color(0xFF0B0E14), surface = Color(0xFF12141A),
+        accent = Color(0xFF4DA6FF), outline = Color(0xFF3A414F)
+    )
+    WinlatorThemeType.CYBER_NEON -> ThemePreviewColors(
+        background = Color(0xFF120B24), surface = Color(0xFF1A1230),
+        accent = Color(0xFF00E5FF), outline = Color(0xFF4A3A6B)
+    )
+    WinlatorThemeType.AURORA_LIGHT -> ThemePreviewColors(
+        background = Color(0xFFEAF1F8), surface = Color(0xFFF4F7FA),
+        accent = Color(0xFF0066CC), outline = Color(0xFF8A98A8)
+    )
     WinlatorThemeType.WHITE -> ThemePreviewColors(
         background = Color(0xFFF5F6F8), surface = Color.White,
         accent = Color(0xFF25272D), outline = Color(0xFFB9BBC2)

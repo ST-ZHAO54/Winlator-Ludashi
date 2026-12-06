@@ -410,10 +410,12 @@ private fun BindingField(label: String, element: ControlElement, index: Int, sav
         2 -> Binding.gamepadBindingValues().toList()
         else -> Binding.keyboardBindingValues().toList()
     }
+    val familyLabels = androidx.compose.ui.platform.LocalContext.current.resources
+        .getStringArray(R.array.binding_type_entries)
     Text(label, style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            Choice(uiStr(R.string.ui_input), family, listOf(0, 1, 2), { listOf("Keyboard", "Mouse", "Gamepad")[it] }) { family = it }
+            Choice(uiStr(R.string.ui_input), family, listOf(0, 1, 2), { familyLabels.getOrElse(it) { familyLabels[0] } }) { family = it }
         }
         Box(Modifier.weight(1f)) {
             Choice(uiStr(R.string.binding), current, options, { it.toString() }) {

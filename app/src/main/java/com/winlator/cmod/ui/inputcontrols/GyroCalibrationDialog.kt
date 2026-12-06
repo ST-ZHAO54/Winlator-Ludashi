@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.R
 import com.winlator.cmod.core.GyroCalibrator
+import com.winlator.cmod.ui.uiStr
 
 /** Gyroscope zero-rate calibration for the Input Controls page. Stores a per-device bias. */
 @Composable
@@ -38,11 +40,10 @@ fun GyroCalibrationDialog(onDismiss: () -> Unit) {
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(Modifier.padding(18.dp)) {
-                Text("Gyro calibration", style = MaterialTheme.typography.titleMedium)
+                Text(uiStr(R.string.gyroscope), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Hold the device completely still while it samples the gyroscope. " +
-                        "The measured drift is subtracted from gyro input.",
+                    uiStr(R.string.gyro_dialog_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -56,24 +57,24 @@ fun GyroCalibrationDialog(onDismiss: () -> Unit) {
                             status = initialStatus(context)
                         },
                         enabled = !running
-                    ) { Text("Reset") }
+                    ) { Text(uiStr(R.string.reset)) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss, enabled = !running) { Text("Close") }
+                    TextButton(onClick = onDismiss, enabled = !running) { Text(uiStr(R.string.ui_close)) }
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
                             running = true
-                            status = "Calibrating… hold still"
+                            status = uiStr(R.string.gyro_calibrating)
                             val run = GyroCalibrator.calibrate(context) { result ->
                                 running = false
-                                status = describe(result)
+                                status = describe(context, result)
                             }
-                            if (run == null && status == "Calibrating… hold still") {
+                            if (run == null && status == uiStr(R.string.gyro_calibrating)) {
                                 running = false
                             }
                         },
                         enabled = !running
-                    ) { Text(if (running) "Calibrating…" else "Calibrate") }
+                    ) { Text(if (running) uiStr(R.string.gyro_calibrating) else uiStr(R.string.gyro_calibrate_button)) }
                 }
             }
         }
@@ -81,13 +82,13 @@ fun GyroCalibrationDialog(onDismiss: () -> Unit) {
 }
 
 private fun initialStatus(context: android.content.Context): String =
-    if (GyroCalibrator.isCalibrated(context)) "Calibrated on this device" else "Not calibrated"
+    uiStr(if (GyroCalibrator.isCalibrated(context)) R.string.gyro_calibrated else R.string.gyro_not_calibrated)
 
-private fun describe(result: GyroCalibrator.Result): String = when (result) {
+private fun describe(context: android.content.Context, result: GyroCalibrator.Result): String = when (result) {
     is GyroCalibrator.Result.Success ->
-        if (result.negligible) "Calibrated — drift was negligible"
-        else "Calibrated — bias (%.3f, %.3f) rad/s".format(result.biasX, result.biasY)
-    GyroCalibrator.Result.Moved -> "Device moved — calibration not saved. Hold still and retry."
-    GyroCalibrator.Result.NotEnoughSamples -> "Not enough gyro samples — retry."
-    GyroCalibrator.Result.Unavailable -> "No gyroscope on this device."
+        if (result.negligible) uiStr(R.string.gyro_calibrated_negligible)
+        else uiStr(R.string.gyro_calibrated_bias, result.biasX, result.biasY)
+    GyroCalibrator.Result.Moved -> uiStr(R.string.gyro_calibration_moved)
+    GyroCalibrator.Result.NotEnoughSamples -> uiStr(R.string.gyro_calibration_failed)
+    GyroCalibrator.Result.Unavailable -> uiStr(R.string.gyro_not_available)
 }

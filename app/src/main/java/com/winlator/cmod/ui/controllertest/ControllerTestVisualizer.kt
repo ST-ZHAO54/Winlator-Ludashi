@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.winlator.cmod.R
+import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -310,13 +312,13 @@ fun ControllerTestPanel(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                if (live) "Live input" else "Press a button on the pad…",
+                if (live) uiStr(R.string.ui_live_input) else uiStr(R.string.ui_press_button_on_pad),
                 fontSize = 12.sp,
                 color = if (live) Color(0xFF57C777) else cs.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
             val batt = snapshot?.batteryPct ?: -1
-            if (batt in 0..100) Text("Battery $batt%", fontSize = 11.sp, color = cs.onSurfaceVariant)
+            if (batt in 0..100) Text(uiStr(R.string.ui_battery_pct, batt), fontSize = 11.sp, color = cs.onSurfaceVariant)
         }
         Spacer(Modifier.height(8.dp))
 
@@ -328,10 +330,10 @@ fun ControllerTestPanel(
         val rs = snapshot?.let { fmt2(it.thumbRX) + ", " + fmt2(it.thumbRY) } ?: "0.00, 0.00"
         val tr = snapshot?.let { pct(it.triggerL) + " · " + pct(it.triggerR) } ?: "0% · 0%"
         val readouts = listOf(
-            "Last input" to lastInput,
-            "Left stick" to ls,
-            "Right stick" to rs,
-            "Triggers L·R" to tr,
+            uiStr(R.string.ui_last_input) to lastInput,
+            uiStr(R.string.ui_left_stick) to ls,
+            uiStr(R.string.ui_right_stick) to rs,
+            uiStr(R.string.ui_triggers_lr) to tr,
         )
         if (landscape) {
             Row(
@@ -372,8 +374,8 @@ fun ControllerTestPanel(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             val done = seen.count { it in elements }
             Text(
-                if (done >= elements.size) "All inputs registering (${elements.size} tested)"
-                else "$done / ${elements.size} inputs verified",
+                if (done >= elements.size) uiStr(R.string.ui_all_inputs_registering, elements.size)
+                else uiStr(R.string.ui_inputs_verified, done, elements.size),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (done >= elements.size) Color(0xFF57C777) else cs.onSurfaceVariant,
@@ -385,11 +387,11 @@ fun ControllerTestPanel(
                     enabled = identifyEnabled,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
-                ) { Text("Identify", fontSize = 12.sp) }
+                ) { Text(uiStr(R.string.ui_identify), fontSize = 12.sp) }
             }
             if (onDone != null) {
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { onDone() }) { Text("Done") }
+                TextButton(onClick = { onDone() }) { Text(uiStr(R.string.ui_done)) }
             }
         }
     }
@@ -408,7 +410,7 @@ private fun ArtSelector(effective: PadArt, manual: PadArt?, onChange: (PadArt?) 
             expanded = open,
             onDismissRequest = { open = false },
         ) {
-            DropdownMenuItem(text = { Text("Auto-detect") }, onClick = { open = false; onChange(null) })
+            DropdownMenuItem(text = { Text(uiStr(R.string.ui_auto_detect)) }, onClick = { open = false; onChange(null) })
             for (a in PadArt.values()) {
                 DropdownMenuItem(text = { Text(padArtLabel(a)) }, onClick = { open = false; onChange(a) })
             }

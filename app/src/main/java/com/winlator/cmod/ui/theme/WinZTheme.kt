@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
+import android.os.Build
 import android.view.View
 import androidx.appcompat.widget.Toolbar
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,8 +46,12 @@ import com.winlator.cmod.R
 enum class WinlatorThemeType(
     val id: String,
     private val nameKey: String,
-    private val descriptionId: Int
+    private val descriptionId: Int,
+    val blurTheme: Boolean = false
 ) {
+    FROSTED_DARK("frosted_dark", "Frosted Dark", R.string.ui_theme_frosted_dark_desc, true),
+    CYBER_NEON("cyber_neon", "Cyber Neon", R.string.ui_theme_cyber_neon_desc, true),
+    AURORA_LIGHT("aurora_light", "Aurora Light", R.string.ui_theme_aurora_light_desc, true),
     WHITE("white", "White", R.string.ui_bright_surfaces_with_dark_text),
     BLACK("black", "Black", R.string.ui_balanced_dark_theme_default),
     AMOLED("amoled", "AMOLED", R.string.ui_pure_black_background_for_oled_displays),
@@ -56,6 +61,15 @@ enum class WinlatorThemeType(
 
     val displayName: String get() = uiOptionLabel(nameKey)
     val description: String get() = uiStr(descriptionId)
+
+    /** The mirrored BlurHelper preset id, used by the legacy window/dialog styles. */
+    val glassPresetId: String
+        get() = when (this) {
+            FROSTED_DARK -> "frosted_dark"
+            CYBER_NEON -> "cyber_neon"
+            AURORA_LIGHT, WHITE -> "aurora_light"
+            else -> "frosted_dark"
+        }
 
     companion object {
         fun fromId(id: String?): WinlatorThemeType = values().firstOrNull { it.id == id } ?: BLACK
@@ -70,7 +84,13 @@ object WinlatorThemeManager {
     private fun ensureInitialized(context: Context) {
         if (initialized) return
         val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-        currentState.value = WinlatorThemeType.fromId(prefs.getString(PREF_KEY, WinlatorThemeType.BLACK.id))
+        val stored = prefs.getString(PREF_KEY, null)
+        currentState.value = if (stored != null) {
+            WinlatorThemeType.fromId(stored)
+        } else {
+            // Adopt a glass preset chosen before the themes were merged into one list.
+            WinlatorThemeType.fromId(prefs.getString("app_theme", WinlatorThemeType.FROSTED_DARK.id))
+        }
         initialized = true
     }
 
@@ -88,10 +108,10 @@ object WinlatorThemeManager {
 
     fun setTheme(context: Context, theme: WinlatorThemeType) {
         ensureInitialized(context)
-        if (currentState.value == theme) return
-        PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-            .edit()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+        prefs.edit()
             .putString(PREF_KEY, theme.id)
+            .putString("app_theme", theme.glassPresetId)
             .apply()
         currentState.value = theme
     }
@@ -169,7 +189,46 @@ private val PurpleColors = darkColorScheme(
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005)
 )
 
+private val FrostedDarkColors = darkColorScheme(
+    primary = Color(0xFF4DA6FF), onPrimary = Color(0xFF001B3A),
+    primaryContainer = Color(0xFF173A63), onPrimaryContainer = Color(0xFFD5E7FF),
+    secondary = Color(0xFF9FB6D0), onSecondary = Color(0xFF102033),
+    secondaryContainer = Color(0xFF1C2733), onSecondaryContainer = Color(0xFFD3E5FF),
+    background = Color(0xFF0B0E14), onBackground = Color(0xFFF2F6FC),
+    surface = Color(0xFF12141A), onSurface = Color(0xFFF2F6FC),
+    surfaceVariant = Color(0xFF1B1E26), onSurfaceVariant = Color(0xFFA9B4C4),
+    outline = Color(0xFF3A414F), outlineVariant = Color(0xFF232833),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005)
+)
+
+private val CyberNeonColors = darkColorScheme(
+    primary = Color(0xFF00E5FF), onPrimary = Color(0xFF00363D),
+    primaryContainer = Color(0xFF0A3E46), onPrimaryContainer = Color(0xFFB6F4FF),
+    secondary = Color(0xFFFF2A85), onSecondary = Color(0xFF3D0020),
+    secondaryContainer = Color(0xFF3B1030), onSecondaryContainer = Color(0xFFFFD9E6),
+    background = Color(0xFF120B24), onBackground = Color(0xFFF2E9FF),
+    surface = Color(0xFF1A1230), onSurface = Color(0xFFF2E9FF),
+    surfaceVariant = Color(0xFF241A3E), onSurfaceVariant = Color(0xFFC5B6E6),
+    outline = Color(0xFF4A3A6B), outlineVariant = Color(0xFF2C2147),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005)
+)
+
+private val AuroraLightColors = lightColorScheme(
+    primary = Color(0xFF0066CC), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E7FA), onPrimaryContainer = Color(0xFF0A2E52),
+    secondary = Color(0xFF4A6B8A), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE0ECF7), onSecondaryContainer = Color(0xFF17324B),
+    background = Color(0xFFEAF1F8), onBackground = Color(0xFF1A1D21),
+    surface = Color(0xFFF4F7FA), onSurface = Color(0xFF1A1D21),
+    surfaceVariant = Color(0xFFE3EAF2), onSurfaceVariant = Color(0xFF4F5B67),
+    outline = Color(0xFF8A98A8), outlineVariant = Color(0xFFCFD8E3),
+    error = Color(0xFFBA1A1A), onError = Color.White
+)
+
 internal fun winlatorColorScheme(theme: WinlatorThemeType): ColorScheme = when (theme) {
+    WinlatorThemeType.FROSTED_DARK -> FrostedDarkColors
+    WinlatorThemeType.CYBER_NEON -> CyberNeonColors
+    WinlatorThemeType.AURORA_LIGHT -> AuroraLightColors
     WinlatorThemeType.WHITE -> WhiteColors
     WinlatorThemeType.BLACK -> BlackColors
     WinlatorThemeType.AMOLED -> AmoledColors
@@ -202,7 +261,7 @@ fun WinlatorTheme(content: @Composable () -> Unit) {
     val colors = winlatorColorScheme(theme)
     ConfigureComposeHostFocus()
     HideSystemBars(theme)
-    ApplyLegacyChrome(colors)
+    ApplyLegacyChrome(theme, colors)
     MaterialTheme(colorScheme = colors, typography = WinlatorTypography, shapes = WinlatorShapes) {
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -261,7 +320,7 @@ private fun HideSystemBars(theme: WinlatorThemeType) {
             val controller = WindowInsetsControllerCompat(window, window.decorView)
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            val light = theme == WinlatorThemeType.WHITE
+            val light = theme == WinlatorThemeType.WHITE || theme == WinlatorThemeType.AURORA_LIGHT
             controller.isAppearanceLightStatusBars = light
             controller.isAppearanceLightNavigationBars = light
         }
@@ -270,25 +329,43 @@ private fun HideSystemBars(theme: WinlatorThemeType) {
 }
 
 @Composable
-private fun ApplyLegacyChrome(colors: ColorScheme) {
+private fun ApplyLegacyChrome(theme: WinlatorThemeType, colors: ColorScheme) {
     val activity = LocalContext.current.findActivity()
-    DisposableEffect(activity, colors) {
+    DisposableEffect(activity, theme, colors) {
         activity?.let { host ->
             val background = colors.background.toArgb()
             val surface = colors.surface.toArgb()
             val onSurface = colors.onSurface.toArgb()
+            val density = host.resources.displayMetrics.density
 
-            host.window.decorView.setBackgroundColor(background)
-            host.findViewById<DrawerLayout>(R.id.DrawerLayout)?.let { drawerLayout ->
-                drawerLayout.setBackgroundColor(background)
-                if (drawerLayout.childCount > 0) {
-                    drawerLayout.getChildAt(0)?.setBackgroundColor(background)
-                }
+            // Blur themes sit on a rich two-tone gradient so translucent glass has colour to pick up.
+            val baseBackground = when (theme) {
+                WinlatorThemeType.FROSTED_DARK -> android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF0B0E14.toInt(), 0xFF1A2232.toInt()))
+                WinlatorThemeType.CYBER_NEON -> android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF120B24.toInt(), 0xFF24113B.toInt()))
+                WinlatorThemeType.AURORA_LIGHT -> android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFFEAF1F8.toInt(), 0xFFDCE8F5.toInt()))
+                else -> null
             }
-            host.findViewById<View>(R.id.FLFragmentContainer)?.setBackgroundColor(background)
+            fun paintBackground(view: View?) {
+                if (view == null) return
+                if (baseBackground != null) view.background = baseBackground.constantState?.newDrawable()?.mutate()
+                else view.setBackgroundColor(background)
+            }
+
+            paintBackground(host.window.decorView)
+            paintBackground(host.findViewById<DrawerLayout>(R.id.DrawerLayout))
+            host.findViewById<DrawerLayout>(R.id.DrawerLayout)?.takeIf { it.childCount > 0 }?.let {
+                paintBackground(it.getChildAt(0))
+            }
+            paintBackground(host.findViewById<View>(R.id.FLFragmentContainer))
 
             val toolbar = host.findViewById<Toolbar>(R.id.Toolbar)
-            toolbar?.setBackgroundColor(surface)
+            toolbar?.setBackgroundColor(if (baseBackground != null) android.graphics.Color.TRANSPARENT else surface)
             toolbar?.setTitleTextColor(onSurface)
             toolbar?.navigationIcon = toolbar?.navigationIcon?.mutate()?.apply { setTint(onSurface) }
             toolbar?.menu?.let { menu ->
@@ -304,8 +381,38 @@ private fun ApplyLegacyChrome(colors: ColorScheme) {
             val navColors = intArrayOf(colors.primary.toArgb(), colors.onSurfaceVariant.toArgb())
             val tint = ColorStateList(selectedStates, navColors)
 
+            val backdrop = host.findViewById<com.winlator.cmod.ui.GlassBackdropView>(R.id.BottomGlassBackdrop)
             host.findViewById<BottomNavigationView>(R.id.BottomNavigation)?.let { bottom ->
-                ViewCompat.setBackgroundTintList(bottom, ColorStateList.valueOf(surface))
+                if (theme.blurTheme) {
+                    val glass = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(withAlpha(surface, 0xC4), withAlpha(surface, 0xA6)))
+                    glass.cornerRadius = 25f * density
+                    glass.setStroke((1f * density).toInt(), 0x33FFFFFF)
+                    ViewCompat.setBackgroundTintList(bottom, null)
+                    bottom.background = glass
+
+                    if (backdrop != null) {
+                        backdrop.tag = theme.blurTheme
+                        val radius = com.winlator.cmod.ui.BlurHelper.getBlurRadius(host)
+                        backdrop.setSource(host.findViewById(R.id.FLFragmentContainer))
+                        backdrop.setBlurRadius(radius * density)
+                        backdrop.visibility = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            com.winlator.cmod.ui.BlurHelper.isBlurEnabled(host)) View.VISIBLE else View.GONE
+                        val outline = android.graphics.drawable.GradientDrawable()
+                        outline.cornerRadius = 25f * density
+                        outline.setColor(android.graphics.Color.TRANSPARENT)
+                        backdrop.background = outline
+                        backdrop.clipToOutline = true
+                    }
+                } else {
+                    if (backdrop != null) {
+                        backdrop.tag = false
+                        backdrop.visibility = View.GONE
+                    }
+                    bottom.setBackgroundResource(R.drawable.ui_bottom_nav_shell)
+                    ViewCompat.setBackgroundTintList(bottom, ColorStateList.valueOf(surface))
+                }
                 bottom.itemIconTintList = tint
                 bottom.itemTextColor = tint
                 bottom.itemRippleColor = ColorStateList.valueOf(colors.primary.copy(alpha = 0.14f).toArgb())
@@ -320,6 +427,9 @@ private fun ApplyLegacyChrome(colors: ColorScheme) {
         onDispose { }
     }
 }
+
+private fun withAlpha(color: Int, alpha: Int): Int =
+    (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 
 tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

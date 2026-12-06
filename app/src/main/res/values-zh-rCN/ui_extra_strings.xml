@@ -136,4 +136,19 @@
     <string name="ui_geometry">"几何"</string>
     <string name="ui_shading">"着色"</string>
     <string name="ui_select_values">"选择值"</string>
+    <string name="ui_frosted_dark">"暗夜毛玻璃"</string>
+    <string name="ui_cyber_neon">"赛博霓虹"</string>
+    <string name="ui_aurora_light">"极光浅色"</string>
+    <string name="ui_theme_frosted_dark_desc">"深色毛玻璃配蓝色点缀"</string>
+    <string name="ui_theme_cyber_neon_desc">"深色玻璃配霓虹青与粉色"</string>
+    <string name="ui_theme_aurora_light_desc">"浅色毛玻璃配冷蓝色"</string>
+    <string name="ui_controller_control">"手柄控制"</string>
+    <string name="ui_gyro_control">"陀螺仪控制"</string>
+    <string name="ui_show_blocked_devices">"显示已屏蔽设备"</string>
+    <string name="ui_blocked">"已屏蔽"</string>
+    <string name="ui_block_device">"屏蔽设备"</string>
+    <string name="ui_unblock_device">"取消屏蔽"</string>
+    <string name="ui_device_options">"设备选项"</string>
+    <string name="ui_update_available">"有可用更新"</string>
+    <string name="ui_view_update">"查看更新"</string>
 </resources>

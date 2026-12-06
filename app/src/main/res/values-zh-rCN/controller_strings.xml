@@ -94,4 +94,21 @@
         <item>左摇杆按下(L3)</item>
         <item>右摇杆按下(R3)</item>
     </string-array>
+    <string name="gyro_dialog_hint">请将设备完全静止放置,系统会采样陀螺仪,并扣除测得的漂移。</string>
+    <string name="gyro_calibrate_button">校准</string>
+    <string name="gyro_calibrated_negligible">校准完成 — 漂移可忽略</string>
+    <string name="gyro_calibrated_bias">校准完成 — 偏移 (%1$.3f, %2$.3f) rad/s</string>
+    <string name="ui_later">稍后</string>
+    <string name="ui_test_controller">测试您的控制器</string>
+    <string name="ui_live_input">实时输入</string>
+    <string name="ui_press_button_on_pad">请按下手柄上的按键…</string>
+    <string name="ui_battery_pct">电量 %1$d%%</string>
+    <string name="ui_last_input">最近输入</string>
+    <string name="ui_left_stick">左摇杆</string>
+    <string name="ui_right_stick">右摇杆</string>
+    <string name="ui_triggers_lr">扳机 左·右</string>
+    <string name="ui_all_inputs_registering">所有输入正常(%1$d 项已测试)</string>
+    <string name="ui_inputs_verified">已验证 %1$d / %2$d 项输入</string>
+    <string name="ui_identify">识别</string>
+    <string name="ui_auto_detect">自动检测</string>
 </resources>

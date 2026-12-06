@@ -69,7 +69,7 @@ internal fun ShortcutDriveLettersEditorV2(container: Container) {
 @Composable
 internal fun DriveLettersEditorV2(
     initialDrives: String,
-    subtitle: String = "Changes apply to this container",
+    subtitle: String = com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.ui_changes_apply_to_this_container),
     onChanged: (String) -> Unit
 ) {
     val context = LocalContext.current
