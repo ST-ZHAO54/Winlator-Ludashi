@@ -56,6 +56,31 @@
         <item name="android:windowTranslucentNavigation">true</item>
     </style>
 
+    <!-- Global Preset Themes -->
+    <style name="AppTheme.FrostedDark" parent="@style/AppTheme.Dark">
+        <item name="colorAccent">@color/theme_frosted_dark_accent</item>
+        <item name="colorPrimary">@color/theme_frosted_dark_bg</item>
+        <item name="android:windowBackground">@color/theme_frosted_dark_bg</item>
+        <item name="android:colorBackground">@color/theme_frosted_dark_bg</item>
+        <item name="android:textColorPrimary">@color/theme_frosted_dark_text</item>
+    </style>
+
+    <style name="AppTheme.CyberNeon" parent="@style/AppTheme.Dark">
+        <item name="colorAccent">@color/theme_cyber_neon_accent</item>
+        <item name="colorPrimary">@color/theme_cyber_neon_bg</item>
+        <item name="colorPrimaryDark">@color/theme_cyber_neon_secondary</item>
+        <item name="android:windowBackground">@color/theme_cyber_neon_bg</item>
+        <item name="android:colorBackground">@color/theme_cyber_neon_bg</item>
+    </style>
+
+    <style name="AppTheme.AuroraLight" parent="@style/AppTheme">
+        <item name="colorAccent">@color/theme_aurora_light_accent</item>
+        <item name="colorPrimary">@color/theme_aurora_light_bg</item>
+        <item name="android:windowBackground">@color/theme_aurora_light_bg</item>
+        <item name="android:colorBackground">@color/theme_aurora_light_bg</item>
+        <item name="android:textColorPrimary">@color/theme_aurora_light_text</item>
+    </style>
+
     <!-- Base ComboBox Styles -->
     <style name="ComboBox">
         <item name="android:layout_width">192dp</item>

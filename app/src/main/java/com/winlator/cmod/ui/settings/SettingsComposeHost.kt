@@ -239,6 +239,8 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
         ) {
             item("appearance-title") { SectionTitle(uiStr(R.string.ui_appearance)) }
             item("theme") { WinlatorThemePreferenceCard() }
+            item("ui-theme-title") { SectionTitle("UI & Theme") }
+            item("ui-theme-card") { GroupCard { UiThemeAndBlurSettings(activity) } }
             item("language") { GroupCard { AppLanguagePreference() } }
 
             item("stores") {
@@ -398,6 +400,105 @@ private fun SectionTitle(text: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+@Composable
+private fun UiThemeAndBlurSettings(activity: MainActivity?) {
+    val context = LocalContext.current
+    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    var currentTheme by remember {
+        mutableStateOf(
+            prefs.getString(
+                com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
+                com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
+            ) ?: com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
+        )
+    }
+    var enableBlur by remember {
+        mutableStateOf(prefs.getBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, true))
+    }
+    var blurRadius by remember {
+        mutableStateOf(
+            prefs.getInt(
+                com.winlator.cmod.ui.BlurHelper.PREF_BLUR_RADIUS,
+                com.winlator.cmod.ui.BlurHelper.DEFAULT_BLUR_RADIUS
+            ).coerceIn(
+                com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS,
+                com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS
+            )
+        )
+    }
+    var themeMenuExpanded by remember { mutableStateOf(false) }
+    val themeOptions = remember {
+        listOf(
+            com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK to "Frosted Dark (暗夜毛玻璃)",
+            com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON to "Cyber Neon (赛博霓虹)",
+            com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT to "Aurora Light (极光浅色)"
+        )
+    }
+    val selectedLabel = themeOptions.firstOrNull { it.first == currentTheme }?.second ?: themeOptions.first().second
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { themeMenuExpanded = true }
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Preset Theme", style = MaterialTheme.typography.bodyMedium)
+                Text(selectedLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            DropdownMenu(
+                expanded = themeMenuExpanded,
+                onDismissRequest = { themeMenuExpanded = false }
+            ) {
+                themeOptions.forEach { (key, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            themeMenuExpanded = false
+                            if (currentTheme != key) {
+                                currentTheme = key
+                                prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
+                                activity?.recreate()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        ToggleRow("Enable UI Blur", enableBlur) { checked ->
+            enableBlur = checked
+            prefs.edit().putBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, checked).apply()
+            activity?.recreate()
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Blur Radius", style = MaterialTheme.typography.bodyMedium)
+                Text("${blurRadius}px", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(
+                value = blurRadius.toFloat(),
+                onValueChange = { value ->
+                    val clamped = value.toInt().coerceIn(
+                        com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS,
+                        com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS
+                    )
+                    blurRadius = clamped
+                    prefs.edit().putInt(com.winlator.cmod.ui.BlurHelper.PREF_BLUR_RADIUS, clamped).apply()
+                },
+                valueRange = com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS.toFloat()..com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS.toFloat(),
+                steps = com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS - com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS - 1
+            )
+        }
+    }
 }
 
 @Composable

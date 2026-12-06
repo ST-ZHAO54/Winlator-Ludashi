@@ -200,12 +200,18 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
         isDarkMode = sharedPreferences.getBoolean("dark_mode", true);
 
-        if (isDarkMode) {
+        String appTheme = sharedPreferences.getString(
+                com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
+                com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK);
+        if (com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON.equals(appTheme)) {
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
-            setTheme(R.style.AppTheme_Dark);
-        } else {
+            setTheme(R.style.AppTheme_CyberNeon);
+        } else if (com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT.equals(appTheme)) {
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
-            setTheme(R.style.AppTheme);
+            setTheme(R.style.AppTheme_AuroraLight);
+        } else {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+            setTheme(R.style.AppTheme_FrostedDark);
         }
 
         super.onCreate(savedInstanceState);
@@ -254,6 +260,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         navigationView = findViewById(R.id.NavigationView);
         navigationView.setNavigationItemSelectedListener(this);
         navigationView.setBackgroundColor(Color.parseColor("#0B0D12"));
+        com.winlator.cmod.ui.BlurHelper.applyViewBlur(this, navigationView);
         drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
 
         bottomNavigation = findViewById(R.id.BottomNavigation);
