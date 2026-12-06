@@ -18,17 +18,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -40,6 +46,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Speed
@@ -54,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -76,6 +84,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
@@ -230,6 +242,23 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
         }
     }
 
+    var showAppearanceSubmenu by remember { mutableStateOf(false) }
+    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    val currentThemeKey = prefs.getString(
+        com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
+        com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
+    ) ?: com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
+    val currentThemeSubtitle = when (currentThemeKey) {
+        com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON -> "Cyber Neon (赛博霓虹)"
+        com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT -> "Aurora Light (极光浅色)"
+        else -> "Frosted Dark (暗夜毛玻璃)"
+    }
+
+    if (showAppearanceSubmenu) {
+        AppearanceSubmenu(activity = activity, onBack = { showAppearanceSubmenu = false })
+        return
+    }
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) LandscapeMainNavigation(activity, R.id.main_menu_settings, uiStr(R.string.settings))
         LazyColumn(
@@ -238,9 +267,15 @@ private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             item("appearance-title") { SectionTitle(uiStr(R.string.ui_appearance)) }
-            item("theme") { WinlatorThemePreferenceCard() }
-            item("ui-theme-title") { SectionTitle("UI & Theme") }
-            item("ui-theme-card") { GroupCard { UiThemeAndBlurSettings(activity) } }
+            item("appearance-entry") {
+                NavigationRow(
+                    icon = Icons.Outlined.Palette,
+                    title = "主题与外观 / Theme & Appearance",
+                    subtitle = currentThemeSubtitle
+                ) {
+                    showAppearanceSubmenu = true
+                }
+            }
             item("language") { GroupCard { AppLanguagePreference() } }
 
             item("stores") {
@@ -403,7 +438,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun UiThemeAndBlurSettings(activity: MainActivity?) {
+private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
     var currentTheme by remember {
@@ -428,75 +463,202 @@ private fun UiThemeAndBlurSettings(activity: MainActivity?) {
             )
         )
     }
-    var themeMenuExpanded by remember { mutableStateOf(false) }
+
     val themeOptions = remember {
         listOf(
-            com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK to "Frosted Dark (暗夜毛玻璃)",
-            com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON to "Cyber Neon (赛博霓虹)",
-            com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT to "Aurora Light (极光浅色)"
+            com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK to "暗夜毛玻璃 (Frosted Dark)",
+            com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON to "赛博霓虹 (Cyber Neon)",
+            com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT to "极光浅色 (Aurora Light)"
         )
     }
-    val selectedLabel = themeOptions.firstOrNull { it.first == currentTheme }?.second ?: themeOptions.first().second
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
+    val glassColor = when (currentTheme) {
+        com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON -> ComposeColor(0xB3161124)
+        com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT -> ComposeColor(0xB3F4F7FA)
+        else -> ComposeColor(0xB3121418)
+    }
+    val glassTextColor = if (currentTheme == com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT) {
+        ComposeColor(0xFF1A1D21)
+    } else {
+        ComposeColor.White
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = null)
+            }
+            Text(
+                text = "主题与外观 / Theme & Appearance",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 顶部实时模糊预览卡片 (130dp)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { themeMenuExpanded = true }
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .height(130.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Text("Preset Theme", style = MaterialTheme.typography.bodyMedium)
-                Text(selectedLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            DropdownMenu(
-                expanded = themeMenuExpanded,
-                onDismissRequest = { themeMenuExpanded = false }
-            ) {
-                themeOptions.forEach { (key, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            themeMenuExpanded = false
-                            if (currentTheme != key) {
-                                currentTheme = key
-                                prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
-                                activity?.recreate()
-                            }
-                        }
+                // 底层鲜艳多色几何/渐变图案
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    ComposeColor(0xFF4DA6FF),
+                                    ComposeColor(0xFFFF2A85),
+                                    ComposeColor(0xFF00E5FF)
+                                )
+                            )
+                        )
+                        .then(if (enableBlur) Modifier.blur(blurRadius.dp) else Modifier)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(90.dp)
+                            .offset(x = 18.dp, y = 12.dp)
+                            .clip(CircleShape)
+                            .background(ComposeColor(0xFFFFD54F))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(110.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-16).dp, y = 18.dp)
+                            .clip(CircleShape)
+                            .background(ComposeColor(0xFF7C4DFF))
                     )
                 }
+
+                // 上层半透明玻璃卡片
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = glassColor,
+                    border = BorderStroke(1.dp, ComposeColor(0x33FFFFFF))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (enableBlur) "实时毛玻璃预览 · ${blurRadius}dp" else "实时预览 · 模糊已关闭",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = glassTextColor
+                        )
+                        Text(
+                            text = "拖动下方滑块可实时预览通透度与模糊强度",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glassTextColor.copy(alpha = 0.8f)
+                        )
+                    }
+                }
             }
-        }
-        ToggleRow("Enable UI Blur", enableBlur) { checked ->
-            enableBlur = checked
-            prefs.edit().putBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, checked).apply()
-            activity?.recreate()
-        }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Blur Radius", style = MaterialTheme.typography.bodyMedium)
-                Text("${blurRadius}px", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+
+            // 区块一：主题风格
+            SectionTitle("主题风格")
+            GroupCard {
+                Column {
+                    themeOptions.forEachIndexed { index, (key, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (currentTheme != key) {
+                                        currentTheme = key
+                                        prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
+                                        activity?.recreate()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = currentTheme == key,
+                                onClick = {
+                                    if (currentTheme != key) {
+                                        currentTheme = key
+                                        prefs.edit().putString(com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME, key).apply()
+                                        activity?.recreate()
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        if (index < themeOptions.lastIndex) GroupDivider()
+                    }
+                }
             }
-            Slider(
-                value = blurRadius.toFloat(),
-                onValueChange = { value ->
-                    val clamped = value.toInt().coerceIn(
-                        com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS,
-                        com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS
-                    )
-                    blurRadius = clamped
-                    prefs.edit().putInt(com.winlator.cmod.ui.BlurHelper.PREF_BLUR_RADIUS, clamped).apply()
-                },
-                valueRange = com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS.toFloat()..com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS.toFloat(),
-                steps = com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS - com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS - 1
-            )
+
+            // 区块二：毛玻璃模糊特效
+            SectionTitle("毛玻璃模糊特效")
+            GroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToggleRow("启用模糊特效", enableBlur) { checked ->
+                        enableBlur = checked
+                        prefs.edit().putBoolean(com.winlator.cmod.ui.BlurHelper.PREF_ENABLE_BLUR, checked).apply()
+                    }
+                    GroupDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("模糊强度", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${blurRadius}dp",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = blurRadius.toFloat(),
+                            enabled = enableBlur,
+                            onValueChange = { value ->
+                                val clamped = value.toInt().coerceIn(
+                                    com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS,
+                                    com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS
+                                )
+                                blurRadius = clamped
+                                prefs.edit().putInt(com.winlator.cmod.ui.BlurHelper.PREF_BLUR_RADIUS, clamped).apply()
+                            },
+                            valueRange = com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS.toFloat()..com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS.toFloat(),
+                            steps = com.winlator.cmod.ui.BlurHelper.MAX_BLUR_RADIUS - com.winlator.cmod.ui.BlurHelper.MIN_BLUR_RADIUS - 1
+                        )
+                    }
+                }
+            }
         }
     }
 }

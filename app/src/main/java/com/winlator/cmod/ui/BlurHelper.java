@@ -5,8 +5,12 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -26,7 +30,7 @@ public final class BlurHelper {
 
     public static final String PREF_ENABLE_BLUR = "enable_blur";
     public static final String PREF_BLUR_RADIUS = "blur_radius";
-    public static final int DEFAULT_BLUR_RADIUS = 15;
+    public static final int DEFAULT_BLUR_RADIUS = 20;
     public static final int MIN_BLUR_RADIUS = 5;
     public static final int MAX_BLUR_RADIUS = 25;
 
@@ -55,14 +59,50 @@ public final class BlurHelper {
         return Color.argb(230, 0x12, 0x14, 0x18); // #E6121418
     }
 
+    public static int getGlassBackgroundColor(@NonNull Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String theme = prefs.getString(PREF_APP_THEME, THEME_FROSTED_DARK);
+        if (THEME_CYBER_NEON.equals(theme)) {
+            return Color.argb(0xB3, 0x16, 0x11, 0x24); // #B3161124
+        } else if (THEME_AURORA_LIGHT.equals(theme)) {
+            return Color.argb(0xB3, 0xF4, 0xF7, 0xFA); // #B3F4F7FA
+        }
+        return Color.argb(0xB3, 0x12, 0x14, 0x18); // #B3121418
+    }
+
+    private static int dpToPx(@NonNull Context context, int dp) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()));
+    }
+
+    private static void clearChildSolidBackgrounds(@NonNull View view) {
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child.getBackground() instanceof ColorDrawable) {
+                    child.setBackground(null);
+                }
+            }
+        }
+    }
+
     public static void applyDialogBlur(@NonNull Context context, @Nullable Window window, @Nullable View contentView) {
         if (window == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isBlurEnabled(context)) {
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        boolean blurActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isBlurEnabled(context);
+        if (blurActive) {
             int radius = getBlurRadius(context);
             window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             window.setBackgroundBlurRadius(radius);
-        } else if (contentView != null) {
-            contentView.setBackgroundColor(getFallbackMaskColor(context));
+        }
+        if (contentView != null) {
+            clearChildSolidBackgrounds(contentView);
+            GradientDrawable glass = new GradientDrawable();
+            glass.setCornerRadius(dpToPx(context, 16));
+            glass.setColor(blurActive ? getGlassBackgroundColor(context) : getFallbackMaskColor(context));
+            glass.setStroke(dpToPx(context, 1), Color.parseColor("#33FFFFFF"));
+            contentView.setBackground(glass);
         }
     }
 

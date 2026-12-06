@@ -52,9 +52,6 @@ public class ContentDialog extends Dialog {
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
         isDarkMode = sharedPreferences.getBoolean("dark_mode", true);
 
-        contentView.setBackgroundResource(isDarkMode ? R.drawable.dialog_background_dark_blue : R.drawable.content_dialog_background);
-
-        if (getWindow() != null) getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         com.winlator.cmod.ui.BlurHelper.applyDialogBlur(context, getWindow(), contentView);
 
 

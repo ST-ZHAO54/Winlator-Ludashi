@@ -98,6 +98,25 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         return com.winlator.cmod.ui.controllertest.ControllerTestBus.active;
     }
 
+    private void applyThemeGradientBackground(View rootView) {
+        if (rootView == null) return;
+        String theme = sharedPreferences.getString(
+                com.winlator.cmod.ui.BlurHelper.PREF_APP_THEME,
+                com.winlator.cmod.ui.BlurHelper.THEME_FROSTED_DARK
+        );
+        int[] colors;
+        if (com.winlator.cmod.ui.BlurHelper.THEME_CYBER_NEON.equals(theme)) {
+            colors = new int[]{Color.parseColor("#FF120B24"), Color.parseColor("#FF24113B")};
+        } else if (com.winlator.cmod.ui.BlurHelper.THEME_AURORA_LIGHT.equals(theme)) {
+            colors = new int[]{Color.parseColor("#FFEAF1F8"), Color.parseColor("#FFDCE8F5")};
+        } else {
+            colors = new int[]{Color.parseColor("#FF0B0E14"), Color.parseColor("#FF1A2232")};
+        }
+        android.graphics.drawable.GradientDrawable gradient = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, colors);
+        rootView.setBackground(gradient);
+    }
+
     private void createNotificationChannel() {
         String name = "Winlator";
         String description = com.winlator.cmod.ui.UiStrings.get(com.winlator.cmod.R.string.ui_winlator_xserver_messages);
@@ -257,6 +276,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         setContentView(R.layout.main_activity);
 
         drawerLayout = findViewById(R.id.DrawerLayout);
+        applyThemeGradientBackground(drawerLayout);
         navigationView = findViewById(R.id.NavigationView);
         navigationView.setNavigationItemSelectedListener(this);
         navigationView.setBackgroundColor(Color.parseColor("#0B0D12"));

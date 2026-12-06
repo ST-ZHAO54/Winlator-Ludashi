@@ -145,15 +145,15 @@
     <color name="ui_danger">#F26672</color>
 
     <!-- Global Preset Themes -->
-    <color name="theme_frosted_dark_bg">#CC121418</color>
+    <color name="theme_frosted_dark_bg">#B3121418</color>
     <color name="theme_frosted_dark_accent">#4DA6FF</color>
     <color name="theme_frosted_dark_text">#FFFFFF</color>
 
-    <color name="theme_cyber_neon_bg">#CC161124</color>
+    <color name="theme_cyber_neon_bg">#B3161124</color>
     <color name="theme_cyber_neon_accent">#00E5FF</color>
     <color name="theme_cyber_neon_secondary">#FF2A85</color>
 
-    <color name="theme_aurora_light_bg">#D9F4F7FA</color>
+    <color name="theme_aurora_light_bg">#B3F4F7FA</color>
     <color name="theme_aurora_light_accent">#0066CC</color>
     <color name="theme_aurora_light_text">#1A1D21</color>
 
