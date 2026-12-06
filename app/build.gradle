@@ -294,6 +294,9 @@ android {
         jniLibs {
             useLegacyPackaging = true
             pickFirsts += ['**/libc++_shared.so']
+            // conscrypt-android 2.5.2 ships a 4 KB-aligned libconscrypt_jni.so; no code in this
+            // app installs its provider, so drop it to keep every APK lib 16 KB-aligned.
+            excludes += ['**/libconscrypt_jni.so']
         }
         resources {
             pickFirsts += ["assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"]
