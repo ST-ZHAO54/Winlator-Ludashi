@@ -73,6 +73,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
     private BottomNavigationView bottomNavigation;
+    private boolean bottomBarDestinationHome;
     private View mainToolbar;
     public final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
     private boolean editInputControls = false;
@@ -276,6 +277,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             navigationView.setCheckedItem(target);
             return onNavigationItemSelected(destination);
         });
+        getSupportFragmentManager().addOnBackStackChangedListener(this::syncBottomBarToCurrentFragment);
         updateStorageFooter();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             getWindow().setStatusBarColor(Color.BLACK);
@@ -501,6 +503,7 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
+        bottomBarDestinationHome = item.getItemId() == R.id.main_menu_shortcuts;
         setDetailMode(false);
         selectBottomDestination(item.getItemId());
         FragmentManager fragmentManager = getSupportFragmentManager();
@@ -553,9 +556,17 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
+    // The bar belongs to the library home only: a back-stack pop can land on any page, so re-derive
+    // the destination instead of trusting whoever last called setDetailMode().
+    private void syncBottomBarToCurrentFragment() {
+        bottomBarDestinationHome = getSupportFragmentManager().findFragmentById(R.id.FLFragmentContainer)
+                instanceof ShortcutsFragment;
+        setBottomNavigationVisible(true);
+    }
+
     public void setBottomNavigationVisible(boolean visible) {
         if (bottomNavigation == null) return;
-        boolean show = visible && !isLandscapeOrientation();
+        boolean show = visible && bottomBarDestinationHome && !isLandscapeOrientation();
         bottomNavigation.setVisibility(show ? View.VISIBLE : View.GONE);
         View backdrop = findViewById(R.id.BottomGlassBackdrop);
         if (backdrop != null) {
