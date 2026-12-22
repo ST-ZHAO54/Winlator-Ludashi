@@ -10,13 +10,14 @@ public class CursorLocker extends TimerTask {
     private final XServer xServer;
     private float damping = 0.25f;
     private short maxDistance;
-    private boolean enabled = true;
+    private volatile boolean enabled = true;
     private final Object pauseLock = new Object();
+    private final Timer timer;
 
     public CursorLocker(XServer xServer) {
         this.xServer = xServer;
         maxDistance = (short)(xServer.screenInfo.width * 0.05f);
-        Timer timer = new Timer();
+        timer = new Timer("CursorLocker", true);
         timer.scheduleAtFixedRate(this, 0, 1000 / 60);
     }
 
@@ -41,13 +42,18 @@ public class CursorLocker extends TimerTask {
     }
 
     public void setEnabled(boolean enabled) {
-        if (enabled) {
-            synchronized (pauseLock) {
-                this.enabled = true;
-                pauseLock.notifyAll();
-            }
+        synchronized (pauseLock) {
+            this.enabled = enabled;
+            if (enabled) pauseLock.notifyAll();
         }
-        else this.enabled = enabled;
+    }
+
+    public void stop() {
+        synchronized (pauseLock) {
+            enabled = false;
+            timer.cancel();
+            pauseLock.notifyAll();
+        }
     }
 
     @Override

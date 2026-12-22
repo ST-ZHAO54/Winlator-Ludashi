@@ -18,10 +18,29 @@ public final class GlassBackdropView extends View {
     private final int[] sourceLocation = new int[2];
     private View source;
     private float radius;
+    private float cachedEffectRadius = -1f;
+    private RenderEffect cachedEffect;
+    private boolean dirty = true;
     private final ViewTreeObserver.OnPreDrawListener repaint = () -> {
-        if (isShown() && radius > 0f) postInvalidateOnAnimation();
+        if (isShown() && radius > 0f && dirty) {
+            dirty = false;
+            postInvalidateOnAnimation();
+        }
         return true;
     };
+    private final ViewTreeObserver.OnScrollChangedListener onScrollChanged = () -> {
+        if (isShown() && radius > 0f) {
+            dirty = true;
+            postInvalidateOnAnimation();
+        }
+    };
+    private final View.OnLayoutChangeListener onSourceLayoutChange =
+            (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (isShown() && radius > 0f) {
+                    dirty = true;
+                    postInvalidateOnAnimation();
+                }
+            };
 
     public GlassBackdropView(android.content.Context context) {
         this(context, null);
@@ -33,25 +52,56 @@ public final class GlassBackdropView extends View {
     }
 
     public void setSource(View source) {
+        if (this.source == source) return;
+        if (this.source != null) {
+            this.source.removeOnLayoutChangeListener(onSourceLayoutChange);
+        }
         this.source = source;
+        if (this.source != null && isAttachedToWindow()) {
+            this.source.addOnLayoutChangeListener(onSourceLayoutChange);
+        }
+        dirty = true;
         invalidate();
     }
 
     public void setBlurRadius(float radius) {
+        if (this.radius == radius) return;
         this.radius = radius;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (radius > 0f) {
+                cachedEffect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
+                cachedEffectRadius = radius;
+            } else {
+                cachedEffect = null;
+                cachedEffectRadius = -1f;
+            }
+        }
+        dirty = true;
         invalidate();
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        getViewTreeObserver().addOnPreDrawListener(repaint);
+        ViewTreeObserver observer = getViewTreeObserver();
+        observer.addOnPreDrawListener(repaint);
+        observer.addOnScrollChangedListener(onScrollChanged);
+        if (source != null) {
+            source.addOnLayoutChangeListener(onSourceLayoutChange);
+        }
+        dirty = true;
     }
 
     @Override
     protected void onDetachedFromWindow() {
         ViewTreeObserver observer = getViewTreeObserver();
-        if (observer.isAlive()) observer.removeOnPreDrawListener(repaint);
+        if (observer.isAlive()) {
+            observer.removeOnPreDrawListener(repaint);
+            observer.removeOnScrollChangedListener(onScrollChanged);
+        }
+        if (source != null) {
+            source.removeOnLayoutChangeListener(onSourceLayoutChange);
+        }
         super.onDetachedFromWindow();
     }
 
@@ -70,7 +120,13 @@ public final class GlassBackdropView extends View {
         source.draw(recording);
         node.endRecording();
 
-        node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (cachedEffect == null || cachedEffectRadius != radius) {
+                cachedEffect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
+                cachedEffectRadius = radius;
+            }
+            node.setRenderEffect(cachedEffect);
+        }
         canvas.drawRenderNode(node);
     }
 }

@@ -181,7 +181,10 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
         try {
             JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
-            if (!profileJSONObject.has("controllers")) return controllers;
+            if (!profileJSONObject.has("controllers")) {
+                controllersLoaded = true;
+                return controllers;
+            }
             JSONArray controllersJSONArray = profileJSONObject.getJSONArray("controllers");
             for (int i = 0; i < controllersJSONArray.length(); i++) {
                 JSONObject controllerJSONObject = controllersJSONArray.getJSONObject(i);

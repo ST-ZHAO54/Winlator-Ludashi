@@ -62,9 +62,14 @@ public class ContainerManager {
                 for (File file : files) {
                     if (file.isDirectory()) {
                         if (file.getName().startsWith(ImageFs.USER + "-")) {
-                            Container container = new Container(
-                                    Integer.parseInt(file.getName().replace(ImageFs.USER + "-", "")), this
-                            );
+                            int id;
+                            try {
+                                id = Integer.parseInt(file.getName().replace(ImageFs.USER + "-", ""));
+                            } catch (NumberFormatException e) {
+                                Log.w("ContainerManager", "Ignoring malformed container directory: " + file.getName());
+                                continue;
+                            }
+                            Container container = new Container(id, this);
 
                             container.setRootDir(new File(homeDir, ImageFs.USER + "-" + container.id));
                             File configFile = container.getConfigFile();
@@ -194,22 +199,20 @@ public class ContainerManager {
 
         Container dstContainer = new Container(id, this);
         dstContainer.setRootDir(dstDir);
-        dstContainer.setName(srcContainer.getName() + " (" + context.getString(R.string._copy) + ")");
-        dstContainer.setScreenSize(srcContainer.getScreenSize());
-        dstContainer.setEnvVars(srcContainer.getEnvVars());
-        dstContainer.setCPUList(srcContainer.getCPUList());
-        dstContainer.setCPUListWoW64(srcContainer.getCPUListWoW64());
-        dstContainer.setGraphicsDriver(srcContainer.getGraphicsDriver());
-        dstContainer.setDXWrapper(srcContainer.getDXWrapper());
-        dstContainer.setDXWrapperConfig(srcContainer.getDXWrapperConfig());
-        dstContainer.setAudioDriver(srcContainer.getAudioDriver());
-        dstContainer.setWinComponents(srcContainer.getWinComponents());
-        dstContainer.setDrives(srcContainer.getDrives());
-        dstContainer.setShowFPS(srcContainer.isShowFPS());
-        dstContainer.setStartupSelection(srcContainer.getStartupSelection());
-        dstContainer.setBox64Preset(srcContainer.getBox64Preset());
-        dstContainer.setDesktopTheme(srcContainer.getDesktopTheme());
-        dstContainer.setWineVersion(srcContainer.getWineVersion());
+        try {
+            File srcConfig = srcContainer.getConfigFile();
+            if (srcConfig.isFile() && srcConfig.length() > 0) {
+                JSONObject data = new JSONObject(FileUtils.readString(srcConfig));
+                data.put("id", id);
+                data.put("name", srcContainer.getName() + " (" + context.getString(R.string._copy) + ")");
+                dstContainer.loadData(data);
+            } else {
+                dstContainer.setName(srcContainer.getName() + " (" + context.getString(R.string._copy) + ")");
+            }
+        } catch (JSONException e) {
+            Log.e("ContainerManager", "Error copying container configuration", e);
+            dstContainer.setName(srcContainer.getName() + " (" + context.getString(R.string._copy) + ")");
+        }
         dstContainer.saveData();
 
         maxContainerId = Math.max(maxContainerId, id);
@@ -226,8 +229,10 @@ public class ContainerManager {
         for (Container container : containers) {
             File desktopDir = container.getDesktopDir();
             ArrayList<File> files = new ArrayList<>();
-            if (desktopDir.exists())
-                files.addAll(Arrays.asList(desktopDir.listFiles()));
+            File[] desktopFiles = desktopDir.exists() ? desktopDir.listFiles() : null;
+            if (desktopFiles != null) {
+                files.addAll(Arrays.asList(desktopFiles));
+            }
             if (files != null) {
                 for (File file : files) {
                     String fileName = file.getName();

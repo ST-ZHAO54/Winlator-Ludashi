@@ -41,6 +41,7 @@ static int find_shmemory_index(int shmid) {
 static void sysvshm_connect() {
     if (sysvshm_server_fd >= 0) return;
     char* path = getenv("ANDROID_SYSVSHM_SERVER");
+    if (!path || !path[0]) return;
     
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return;
@@ -89,7 +90,7 @@ static int sysvshm_shmget_request(size_t size) {
 }
 
 static int sysvshm_get_fd_request(int shmid) {
-    if (sysvshm_server_fd < 0) return 0;
+    if (sysvshm_server_fd < 0) return -1;
     
     char request_data[MIN_REQUEST_LENGTH];
     request_data[0] = REQUEST_CODE_GET_FD;
@@ -184,11 +185,11 @@ int shmget(key_t key, size_t size, int flags) {
 void* shmat(int shmid, const void* shmaddr, int shmflg) {
     pthread_mutex_lock(&mutex);
 
-    void* addr;
+    void* addr = NULL;
     int index = find_shmemory_index(shmid);
     if (index != -1) {
         if (shmemories[index].addr == NULL) {
-            shmemories[index].addr = mmap(NULL, shmemories[index].size, PROT_READ | (shmflg == 0 ? PROT_WRITE : 0), MAP_SHARED, shmemories[index].fd, 0);
+            shmemories[index].addr = mmap(NULL, shmemories[index].size, PROT_READ | ((shmflg & SHM_RDONLY) ? 0 : PROT_WRITE), MAP_SHARED, shmemories[index].fd, 0);
             if (shmemories[index].addr == MAP_FAILED) shmemories[index].addr = NULL;
         }
         addr = shmemories[index].addr;

@@ -467,8 +467,7 @@ private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
     }
 
     fun showBackdrop() {
-        activity?.findViewById<com.winlator.cmod.ui.GlassBackdropView>(R.id.BottomGlassBackdrop)?.visibility =
-            if (enableBlur && currentTheme.blurTheme) android.view.View.VISIBLE else android.view.View.GONE
+        (activity as? com.winlator.cmod.MainActivity)?.setBottomNavigationVisible(true)
     }
 
     Column(

@@ -1274,9 +1274,14 @@ public class WinlatorHUD extends View {
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility == VISIBLE && userEnabled) {
+            startStatsThread();
             uiHandler.removeCallbacks(redrawRunnable);
             redrawScheduled = false;
             uiHandler.postDelayed(this::ensureVisible, 150);
+        } else if (visibility != VISIBLE) {
+            uiHandler.removeCallbacks(redrawRunnable);
+            redrawScheduled = false;
+            stopStatsThread();
         }
     }
 

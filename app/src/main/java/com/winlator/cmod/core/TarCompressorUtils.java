@@ -227,6 +227,18 @@ public abstract class TarCompressorUtils {
         }
     }
 
+    private static File safeDestFile(File destination, String entryName) throws IOException {
+        File destDir = destination.getCanonicalFile();
+        File target = new File(destDir, entryName);
+        String destPath = destDir.getPath();
+        String targetPath = target.getCanonicalPath();
+        if (!targetPath.equals(destPath) && !targetPath.startsWith(destPath + File.separator)) {
+            Log.w("TarCompressorUtils", "Blocked path traversal tar entry: " + entryName);
+            return null;
+        }
+        return target;
+    }
+
     private static boolean extract(Type type, InputStream source, File destination, OnExtractFileListener onExtractFileListener) {
         if (source == null) return false;
         try (InputStream inStream = getCompressorInputStream(type, source);
@@ -234,7 +246,8 @@ public abstract class TarCompressorUtils {
             TarArchiveEntry entry;
             while ((entry = (TarArchiveEntry)tar.getNextEntry()) != null) {
                 if (!tar.canReadEntryData(entry)) continue;
-                File file = new File(destination, entry.getName());
+                File file = safeDestFile(destination, entry.getName());
+                if (file == null) continue;
 
                 if (onExtractFileListener != null) {
                     file = onExtractFileListener.onExtractFile(file, entry.getSize());
@@ -330,8 +343,11 @@ public abstract class TarCompressorUtils {
                     continue;
                 }
 
-                String adjustedName = entryName.replaceFirst("^" + topLevelDirectory, "");
-                File file = new File(destination, adjustedName);
+                String adjustedName = topLevelDirectory != null
+                        ? entryName.replaceFirst("^" + java.util.regex.Pattern.quote(topLevelDirectory), "")
+                        : entryName;
+                File file = safeDestFile(destination, adjustedName);
+                if (file == null) continue;
 
                 if (onExtractFileListener != null) {
                     file = onExtractFileListener.onExtractFile(file, entry.getSize());

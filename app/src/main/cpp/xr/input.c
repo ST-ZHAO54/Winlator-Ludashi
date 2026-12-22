@@ -8,7 +8,7 @@ void XrInputInit(struct XrEngine* engine, struct XrInput* input)
 {
     if (input->Initialized)
         return;
-    memset(input, 0, sizeof(input));
+    memset(input, 0, sizeof(*input));
 
     // Actions
     input->ActionSet = XrInputCreateActionSet(engine->Instance, "running_action_set", "Actionset");
@@ -271,17 +271,16 @@ void XrInputVibrate(struct XrInput* input, int duration, int chan, float intensi
 {
     for (int i = 0; i < 2; ++i)
     {
-        int channel = i & chan;
-        if (channel)
+        if (chan & (1 << i))
         {
-            if (input->VibrationChannelDuration[channel] > 0.0f)
-                return;
+            if (input->VibrationChannelDuration[i] > 0.0f)
+                continue;
 
-            if (input->VibrationChannelDuration[channel] == -1.0f && duration != 0.0f)
-                return;
+            if (input->VibrationChannelDuration[i] == -1.0f && duration != 0.0f)
+                continue;
 
-            input->VibrationChannelDuration[channel] = (float)duration;
-            input->VibrationChannelIntensity[channel] = intensity;
+            input->VibrationChannelDuration[i] = (float)duration;
+            input->VibrationChannelIntensity[i] = intensity;
         }
     }
 }

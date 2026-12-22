@@ -15,12 +15,18 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
 public final class RemoteDriverCatalog {
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build();
+
     private RemoteDriverCatalog() {}
 
     public static final class Entry {
@@ -37,10 +43,9 @@ public final class RemoteDriverCatalog {
 
     public static List<Entry> load(Context context) {
         ArrayList<Entry> result = new ArrayList<>();
-        OkHttpClient http = new OkHttpClient();
         for (DriverRepo repo : RepositoryManagerDialog.loadDriverRepos(context, 0)) {
             if (repo.apiUrl == null || repo.apiUrl.isEmpty()) continue;
-            try (Response response = http.newCall(new Request.Builder().url(repo.apiUrl).build()).execute()) {
+            try (Response response = HTTP.newCall(new Request.Builder().url(repo.apiUrl).build()).execute()) {
                 if (!response.isSuccessful() || response.body() == null) continue;
                 JSONArray releases = new JSONArray(response.body().string());
                 int accepted = 0;
@@ -88,7 +93,7 @@ public final class RemoteDriverCatalog {
 
     public static String install(Context context, String url) {
         File archive = new File(context.getCacheDir(), "winz-driver-" + System.nanoTime() + ".zip");
-        try (Response response = new OkHttpClient().newCall(new Request.Builder().url(url).build()).execute()) {
+        try (Response response = HTTP.newCall(new Request.Builder().url(url).build()).execute()) {
             if (!response.isSuccessful() || response.body() == null) return "";
             try (InputStream input = response.body().byteStream(); FileOutputStream output = new FileOutputStream(archive)) {
                 byte[] buffer = new byte[64 * 1024];

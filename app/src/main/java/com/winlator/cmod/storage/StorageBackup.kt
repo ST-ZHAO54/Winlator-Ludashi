@@ -40,7 +40,7 @@ internal object StorageBackup {
         return JSONObject().apply {
             names.forEach { name -> put(name, JSONArray().apply {
                 context.getSharedPreferences(name, 0).all.forEach { (key, value) ->
-                    if (key.startsWith("pending-") || key.contains("password", true) || key.contains("token", true)) return@forEach
+                    if (key.startsWith("pending-") || key.contains("password", true) || key.contains("token", true) || key.contains("api_key", true)) return@forEach
                     val type = when (value) { is String -> "string"; is Boolean -> "boolean"; is Int -> "int"; is Long -> "long"; is Float -> "float"; is Set<*> -> "set"; else -> return@forEach }
                     put(JSONObject().put("key", key).put("type", type).put("value", if (value is Set<*>) JSONArray(value.toList()) else value))
                 }

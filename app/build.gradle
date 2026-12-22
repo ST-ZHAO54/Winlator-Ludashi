@@ -28,17 +28,25 @@ tasks.register("downloadImageFS") {
     doLast {
         if (!imageFS.exists()) {
             println("ImageFS was not present, downloading...\n")
-            FileOutputStream outputStream = new FileOutputStream(imageFS)
-            for (int i = 0; i < parts; i++) {
-                File partFile = new File(assetDir, String.format("imagefs.tar.zst.%02d", i))
-                String partURL = String.format("https://raw.githubusercontent.com/Other-backup/winlator-imagefs-v2/main/imagefs.tar.zst.%02d", i)
-                new URL(partURL).withInputStream { p ->
-                    partFile.withOutputStream { it << p }
-                    outputStream << partFile.bytes
+            assetDir.mkdirs()
+            File partial = new File(assetDir, imageFS.name + ".part")
+            try {
+                partial.withOutputStream { outputStream ->
+                    for (int i = 0; i < parts; i++) {
+                        String partURL = String.format("https://raw.githubusercontent.com/Other-backup/winlator-imagefs-v2/main/imagefs.tar.zst.%02d", i)
+                        def connection = new URL(partURL).openConnection()
+                        connection.setConnectTimeout(30000)
+                        connection.setReadTimeout(120000)
+                        connection.setRequestProperty("User-Agent", "Winlator-Ludashi-build")
+                        connection.getInputStream().withCloseable { input ->
+                            outputStream << input
+                        }
+                    }
                 }
-                partFile.delete()
+                java.nio.file.Files.move(partial.toPath(), imageFS.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                if (partial.exists()) partial.delete()
             }
-            outputStream.close()
         }
     }
 }
@@ -303,6 +311,10 @@ android {
         }
     }
 
+    androidResources {
+        noCompress += ['tzst', 'tar.zst', 'zst', 'sf2']
+    }
+
     testOptions { unitTests.includeAndroidResources = true }
 
     buildFeatures {
@@ -343,14 +355,8 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.9.3'
     implementation 'com.google.code.gson:gson:2.8.8'
     implementation 'com.google.zxing:core:3.5.3'
-    implementation 'org.conscrypt:conscrypt-android:2.5.2'
-    implementation 'org.bouncycastle:bcprov-jdk15on:1.68'
-    implementation 'org.openjsse:openjsse:1.1.7'
     implementation 'androidx.core:core:1.0.1'
     implementation 'com.github.bumptech.glide:glide:4.11.0'
-    implementation 'com.kohlschutter.junixsocket:junixsocket-common:2.6.0'
-    implementation 'com.kohlschutter.junixsocket:junixsocket-native-common:2.6.0'
-    annotationProcessor 'com.github.bumptech.glide:compiler:4.11.0'
 }
 
 

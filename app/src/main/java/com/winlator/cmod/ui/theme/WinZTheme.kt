@@ -397,13 +397,13 @@ private fun ApplyLegacyChrome(theme: WinlatorThemeType, colors: ColorScheme) {
                         val radius = com.winlator.cmod.ui.BlurHelper.getBlurRadius(host)
                         backdrop.setSource(host.findViewById(R.id.FLFragmentContainer))
                         backdrop.setBlurRadius(radius * density)
-                        backdrop.visibility = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                            com.winlator.cmod.ui.BlurHelper.isBlurEnabled(host)) View.VISIBLE else View.GONE
+                        backdrop.visibility = View.GONE
                         val outline = android.graphics.drawable.GradientDrawable()
                         outline.cornerRadius = 25f * density
                         outline.setColor(android.graphics.Color.TRANSPARENT)
                         backdrop.background = outline
                         backdrop.clipToOutline = true
+                        (host as? com.winlator.cmod.MainActivity)?.setBottomNavigationVisible(bottom.visibility == View.VISIBLE)
                     }
                 } else {
                     if (backdrop != null) {

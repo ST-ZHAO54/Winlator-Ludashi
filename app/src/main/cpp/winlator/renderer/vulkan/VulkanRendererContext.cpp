@@ -66,11 +66,13 @@ VulkanRendererContext::~VulkanRendererContext() {
     vk_.DeviceWaitIdle(device);
     for (auto& [id, wt] : texMap) destroyWinTex(wt);
     texMap.clear();
+    cleanupAllAHBCache();
 
     for (auto& retired : deleteQueue) destroyTexNow(retired);
     deleteQueue.clear();
     destroyFrameGeneration();
     cleanupSwapchain(); cleanupCursorTex();
+    if (window) { ANativeWindow_release(window); window = nullptr; }
 
     vk_.DestroySampler(device, sampler, nullptr);
     vk_.DestroyDescriptorPool(device, winTexPool, nullptr);

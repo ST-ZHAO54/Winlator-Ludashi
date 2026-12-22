@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 public abstract class ProcessHelper {
-    public static final boolean PRINT_DEBUG = true; // FIXME change to false
+    public static final boolean PRINT_DEBUG = false;
     private static final ArrayList<Callback<String>> debugCallbacks = new ArrayList<>();
     private static final byte SIGCONT = 18;
     private static final byte SIGSTOP = 19;
@@ -277,9 +277,8 @@ public abstract class ProcessHelper {
 
         for (int index = 0; index < allPids.length; index++){
             String data = "";
-            try {
-                FileInputStream fr = new FileInputStream(proc + "/" + allPids[index] + "/stat");
-                BufferedReader br = new BufferedReader(new InputStreamReader(fr));
+            try (FileInputStream fr = new FileInputStream(proc + "/" + allPids[index] + "/stat");
+                 BufferedReader br = new BufferedReader(new InputStreamReader(fr))) {
                 data = br.readLine();
             }
             catch (IOException e) {}

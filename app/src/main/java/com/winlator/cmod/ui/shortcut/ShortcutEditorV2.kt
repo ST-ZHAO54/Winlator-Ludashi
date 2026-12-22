@@ -1166,8 +1166,10 @@ private fun ShortcutCategoryV2(
                 }
                 if (s.graphicsDriver.equals("freedreno", true)) {
                     SettingsDivider()
-                    SettingMappedChoice("Freedreno OpenGL", s.freedrenoVersion,
-                        com.winlator.cmod.contents.OpenGLDriverManager(context).versionLabels(s.freedrenoVersion)) {
+                    val freedrenoLabels = remember(context, s.freedrenoVersion) {
+                        com.winlator.cmod.contents.OpenGLDriverManager(context).versionLabels(s.freedrenoVersion)
+                    }
+                    SettingMappedChoice("Freedreno OpenGL", s.freedrenoVersion, freedrenoLabels) {
                         s.freedrenoVersion = it
                         s.extra("freedrenoVersion", it)
                     }
@@ -1390,14 +1392,16 @@ private fun ShortcutCategoryV2(
 @Composable
 private fun SharpnessSliderV2(label: String, value: String, onChanged: (String) -> Unit) {
     val numeric = value.toFloatOrNull()?.coerceIn(0f, 100f) ?: 100f
+    var draft by remember(numeric) { mutableStateOf(numeric) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(numeric.roundToInt().toString(), fontWeight = FontWeight.SemiBold)
+            Text(draft.roundToInt().toString(), fontWeight = FontWeight.SemiBold)
         }
         Slider(
-            value = numeric,
-            onValueChange = { onChanged(it.roundToInt().coerceIn(0, 100).toString()) },
+            value = draft,
+            onValueChange = { draft = it },
+            onValueChangeFinished = { onChanged(draft.roundToInt().coerceIn(0, 100).toString()) },
             valueRange = 0f..100f
         )
     }

@@ -10,7 +10,7 @@
 
 bool XrFramebufferCreate(struct XrFramebuffer *framebuffer, XrSession session, int width, int height)
 {
-    memset(framebuffer, 0, sizeof(framebuffer));
+    memset(framebuffer, 0, sizeof(*framebuffer));
 #if XR_USE_GRAPHICS_API_OPENGL_ES
     return XrFramebufferCreateGL(framebuffer, session, width, height);
 #else

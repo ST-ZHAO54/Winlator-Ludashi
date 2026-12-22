@@ -964,8 +964,6 @@ void DisplayX::restoreControlState() {
 }
 
 void DisplayX::toggleFullscreen() {
-    auto lock = windowLock.lock();
-
     auto rootWindow = windowManager->getRootWindow();
     if (!rootWindow)
         return;

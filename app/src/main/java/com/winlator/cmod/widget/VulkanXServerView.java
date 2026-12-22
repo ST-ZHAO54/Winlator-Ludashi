@@ -249,7 +249,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
             }
             synchronized (lock) {
                 if (nativeHandle != 0) {
-                    nativeSetVerboseLog(nativeHandle, true);
+                    nativeSetVerboseLog(nativeHandle, false);
                     nativeDumpRendererInfo(nativeHandle);
                 }
             }

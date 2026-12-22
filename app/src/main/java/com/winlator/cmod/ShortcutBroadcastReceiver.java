@@ -17,8 +17,8 @@ public class ShortcutBroadcastReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String action = intent.getAction();
-        if (action != null && action.equals("com.winlator.SHORTCUT_ADDED")) {
+        String action = intent != null ? intent.getAction() : null;
+        if ("com.winlator.cmod.SHORTCUT_ADDED".equals(action)) {
             boolean isShortcutAdded = intent.getBooleanExtra("shortcut_added", false);
             if (isShortcutAdded) {
                 Log.d(LOG_TAG, "Shortcut added successfully!");
@@ -26,9 +26,6 @@ public class ShortcutBroadcastReceiver extends BroadcastReceiver {
             } else {
                 Log.d(LOG_TAG, "Shortcut addition failed.");
                 Toast.makeText(context, "Failed to add shortcut.", Toast.LENGTH_SHORT).show();
-
-                // Attempt to add the shortcut here if it failed
-                addShortcutToHomeScreen(context, intent);
             }
         } else {
             Log.d(LOG_TAG, "Unexpected broadcast action received.");

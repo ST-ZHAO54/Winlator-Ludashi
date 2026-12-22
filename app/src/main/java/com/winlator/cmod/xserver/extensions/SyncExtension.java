@@ -68,6 +68,7 @@ public class SyncExtension implements Extension, XResourceManager.OnResourceLife
             if (fences.indexOfKey(id) >= 0) {
                 SyncFence fence = fences.get(id);
                 fence.triggered = true;
+                fences.notifyAll();
             }
         }
     }
@@ -96,6 +97,7 @@ public class SyncExtension implements Extension, XResourceManager.OnResourceLife
             if (fences.indexOfKey(id) < 0) throw new BadFence(id);
             SyncFence fence = fences.get(id);
             fence.triggered = true;
+            fences.notifyAll();
         }
     }
 
@@ -138,6 +140,14 @@ public class SyncExtension implements Extension, XResourceManager.OnResourceLife
                     anyTriggered = fence.triggered;
                     if (anyTriggered) break;
                 }
+                if (!anyTriggered) {
+                    try {
+                        fences.wait();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
             }
             while (!anyTriggered);
         }
@@ -145,22 +155,25 @@ public class SyncExtension implements Extension, XResourceManager.OnResourceLife
     
     @Override
     public void onFreeResource(XResource resource) {
-        if (resource instanceof Pixmap) {
-            Pixmap pixmap = (Pixmap) resource;
-            for (int i = 0; i < fences.size(); i++) {
-                int key = fences.keyAt(i);
-                SyncFence fence = fences.get(key);
-                if (fence.drawableId == pixmap.id)
-                    fences.remove(fence.fenceId);
+        synchronized (fences) {
+            if (resource instanceof Pixmap) {
+                Pixmap pixmap = (Pixmap) resource;
+                for (int i = fences.size() - 1; i >= 0; i--) {
+                    int key = fences.keyAt(i);
+                    SyncFence fence = fences.get(key);
+                    if (fence.drawableId == pixmap.id)
+                        fences.removeAt(i);
+                }
+            } else if (resource instanceof Window) {
+                Window window = (Window) resource;
+                for (int i = fences.size() - 1; i >= 0; i--) {
+                    int key = fences.keyAt(i);
+                    SyncFence fence = fences.get(key);
+                    if (fence.drawableId == window.id)
+                        fences.removeAt(i);
+                }
             }
-        } else if (resource instanceof Window) {
-            Window window = (Window) resource;
-            for (int i = 0; i < fences.size(); i++) {
-                int key = fences.keyAt(i);
-                SyncFence fence = fences.get(key);
-                if (fence.drawableId == window.id) 
-                    fences.remove(fence.fenceId);
-            }
+            fences.notifyAll();
         }
     }
 

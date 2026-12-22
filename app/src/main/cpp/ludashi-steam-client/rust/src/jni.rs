@@ -3895,6 +3895,21 @@ fn dispatch_download_progress(
     listener: &GlobalRef,
     progress: &crate::depot_downloader::DepotDownloadProgress,
 ) {
+    static LAST_PROGRESS_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let is_boundary = progress.depot_done == 0
+        || (progress.depot_total > 0 && progress.depot_done >= progress.depot_total);
+    if !is_boundary {
+        let last = LAST_PROGRESS_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if now_ms.saturating_sub(last) < 100 {
+            return;
+        }
+    }
+    LAST_PROGRESS_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+
     let Some(vm) = JVM.get() else {
         return;
     };

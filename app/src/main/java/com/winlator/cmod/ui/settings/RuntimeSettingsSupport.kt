@@ -115,6 +115,13 @@ internal data class SettingsCatalog(
     val rendererDrivers: Map<String, String>
 )
 
+private val runtimeHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+}
+
 private suspend fun syncRemoteContents(context: Context, manager: ContentsManager) {
     withContext(Dispatchers.IO) {
         runCatching {
@@ -122,7 +129,7 @@ private suspend fun syncRemoteContents(context: Context, manager: ContentsManage
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val url = prefs.getString("downloadable_contents_url", ContentsManager.REMOTE_PROFILES)
                 ?: ContentsManager.REMOTE_PROFILES
-            OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { response ->
+            runtimeHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (response.isSuccessful) response.body?.string()?.let(manager::setRemoteProfiles)
             }
             manager.syncContents()
@@ -325,7 +332,7 @@ internal suspend fun installRuntimeComponent(
     val archive = File(context.cacheDir, "winz-${System.nanoTime()}")
     val downloaded = withContext(Dispatchers.IO) {
         try {
-            OkHttpClient().newCall(Request.Builder().url(profile.remoteUrl).build()).execute().use { response ->
+            runtimeHttpClient.newCall(Request.Builder().url(profile.remoteUrl).build()).execute().use { response ->
                 if (!response.isSuccessful || response.body == null) {
                     false
                 } else {
@@ -339,7 +346,10 @@ internal suspend fun installRuntimeComponent(
             false
         }
     }
-    if (!downloaded) return null
+    if (!downloaded) {
+        archive.delete()
+        return null
+    }
 
     val result = suspendCoroutine<String?> { continuation ->
         manager.extraContentFile(Uri.fromFile(archive), object : ContentsManager.OnInstallFinishedCallback {

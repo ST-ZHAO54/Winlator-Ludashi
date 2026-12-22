@@ -181,7 +181,7 @@ public abstract class FileUtils {
             } catch (IOException e) {
                 e.printStackTrace();
                 Log.e(TAG, "Failed to copy file: " + srcFile.getAbsolutePath() + " to " + dstFile.getAbsolutePath(), e);
-                return true;
+                return false;
             }
         }
         return true;

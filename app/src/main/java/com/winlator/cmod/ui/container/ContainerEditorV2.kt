@@ -934,8 +934,10 @@ private fun ContainerCategoryV2(
                 ) { s.selectGraphicsDriver(StringUtils.parseIdentifier(it)) }
                 if (s.graphicsDriver.equals("freedreno", true)) {
                     SettingsDivider()
-                    SettingMappedChoice("Freedreno OpenGL", s.freedrenoVersion,
-                        com.winlator.cmod.contents.OpenGLDriverManager(context).versionLabels(s.freedrenoVersion)) { s.freedrenoVersion = it }
+                    val freedrenoLabels = remember(context, s.freedrenoVersion) {
+                        com.winlator.cmod.contents.OpenGLDriverManager(context).versionLabels(s.freedrenoVersion)
+                    }
+                    SettingMappedChoice("Freedreno OpenGL", s.freedrenoVersion, freedrenoLabels) { s.freedrenoVersion = it }
                 }
                 catalog?.let { c ->
                     SettingsDivider()

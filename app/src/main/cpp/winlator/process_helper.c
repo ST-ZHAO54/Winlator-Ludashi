@@ -13,7 +13,7 @@ Java_com_winlator_cmod_core_ProcessHelper_nativeSetProcessAffinity(
     CPU_ZERO(&cpuset);
 
     for (int i = 0; i < 32; i++) {
-        if (mask & (1 << i))
+        if (mask & (1u << i))
             CPU_SET(i, &cpuset);
     }
 
@@ -34,7 +34,7 @@ Java_com_winlator_cmod_core_ProcessHelper_nativeGetProcessAffinity(
     int mask = 0;
     for (int i = 0; i < 32; i++) {
         if (CPU_ISSET(i, &cpuset))
-            mask |= (1 << i);
+            mask |= (int)(1u << i);
     }
     return mask;
 }

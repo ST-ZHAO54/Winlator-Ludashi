@@ -480,9 +480,6 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             Fragment current = getSupportFragmentManager().findFragmentById(R.id.FLFragmentContainer);
             if (current instanceof com.winlator.cmod.steam.SteamGameDetailFragment
                     || current instanceof GameDetailFragment
-                    || current instanceof ContainerOverviewFragment
-                    || current instanceof ContainerDetailFragment
-                    || current instanceof ContainerSectionFragment
                     || current instanceof ContainerCreateComposeFragment) {
                 onBackPressed();
                 return true;
@@ -571,7 +568,9 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         View backdrop = findViewById(R.id.BottomGlassBackdrop);
         if (backdrop != null) {
             boolean blurTheme = Boolean.TRUE.equals(backdrop.getTag());
-            backdrop.setVisibility(show && blurTheme && com.winlator.cmod.ui.BlurHelper.isBlurEnabled(this)
+            backdrop.setVisibility(show && blurTheme
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && com.winlator.cmod.ui.BlurHelper.isBlurEnabled(this)
                     ? View.VISIBLE : View.GONE);
         }
     }
@@ -653,6 +652,13 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         SpannableString spanString = new SpannableString(menuItem.getTitle());
         spanString.setSpan(new ForegroundColorSpan(color), 0, spanString.length(), 0);
         menuItem.setTitle(spanString);
+    }
+
+    @Override
+    protected void onDestroy() {
+        com.winlator.cmod.ui.controllertest.ControllerTestBus.onActiveChanged = null;
+        com.winlator.cmod.ui.controllertest.ControllerTestBus.onIdentify = null;
+        super.onDestroy();
     }
 
     @Override

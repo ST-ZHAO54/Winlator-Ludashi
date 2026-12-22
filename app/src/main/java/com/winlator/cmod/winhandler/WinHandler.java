@@ -1012,6 +1012,7 @@ public class WinHandler {
                 // currentController = null; // No longer needed
                 // Maybe clear all controllers or reset mapping?
                 // For now, doing nothing is safest as mapping is sticky.
+                break;
             }
             case RequestCodes.CURSOR_POS_FEEDBACK: {
                 short x = receiveData.getShort();

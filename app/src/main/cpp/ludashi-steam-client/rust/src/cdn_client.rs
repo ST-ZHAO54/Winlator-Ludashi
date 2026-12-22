@@ -403,6 +403,15 @@ impl CdnClient {
     }
 
     fn http_client(&self) -> Result<reqwest::blocking::Client, String> {
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, reqwest::blocking::Client>>,
+        > = std::sync::OnceLock::new();
+        let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some(client) = guard.get(&self.ca_bundle_path) {
+                return Ok(client.clone());
+            }
+        }
         let mut builder = reqwest::blocking::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(CdnClient::connect_timeout());
@@ -415,7 +424,11 @@ impl CdnClient {
                 builder = builder.add_root_certificate(cert);
             }
         }
-        builder.build().map_err(|err| format!("http client: {err}"))
+        let client = builder.build().map_err(|err| format!("http client: {err}"))?;
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(self.ca_bundle_path.clone(), client.clone());
+        }
+        Ok(client)
     }
 
     fn ensure_connection<'a>(

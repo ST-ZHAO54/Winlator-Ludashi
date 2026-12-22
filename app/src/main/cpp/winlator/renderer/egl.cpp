@@ -317,12 +317,11 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         drawable->glTexture->sizeChanged = false;
     }
         
-    if (drawable->glTexture->isDirty) {
-        updateTextureDrawable(drawable->glTexture.get(), drawable->width, drawable->height, drawable->data);
-        drawable->glTexture->isDirty = false;
-    }    
-    
     if (drawable->glTexture) {
+        if (drawable->glTexture->isDirty) {
+            updateTextureDrawable(drawable->glTexture.get(), drawable->width, drawable->height, drawable->data);
+            drawable->glTexture->isDirty = false;
+        }
         XForm::set(tmpXForm1, x, y, drawable->width, drawable->height);
         XForm::multiply(tmpXForm1, tmpXForm1, tmpXForm2);
         renderDrawable(drawable->glTexture.get(), 6, tmpXForm1, isWindow,
