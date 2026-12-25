@@ -111,4 +111,14 @@
     <string name="ui_inputs_verified">已验证 %1$d / %2$d 项输入</string>
     <string name="ui_identify">识别</string>
     <string name="ui_auto_detect">自动检测</string>
+    <string name="players_always_on_virtual">常驻虚拟手柄（关闭触控按键时仍保持手柄槽位在线）</string>
+    <string name="players_auto_pause_disconnect">手柄断开时自动暂停游戏</string>
+    <string name="players_disconnect_debounce">断线保护延迟</string>
+    <string name="players_battery_charging_pct">电量 %1$d%%（充电中）</string>
+    <string-array name="players_disconnect_debounce_entries">
+        <item>200 毫秒</item>
+        <item>400 毫秒</item>
+        <item>800 毫秒</item>
+        <item>1500 毫秒</item>
+    </string-array>
 </resources>

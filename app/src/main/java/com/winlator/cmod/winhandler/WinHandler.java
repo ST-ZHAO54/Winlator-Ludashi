@@ -113,6 +113,9 @@ public class WinHandler {
     // Hot-plug debounce: a Bluetooth flap that re-adds within the window keeps the same slot.
     private static final long PHYSICAL_DISCONNECT_DEBOUNCE_MS = 400;
     private static final long OSC_RELEASE_DEBOUNCE_MS = 1500;
+    private volatile boolean alwaysOnVirtualGamepad = false;
+    private volatile long disconnectDebounceMs = PHYSICAL_DISCONNECT_DEBOUNCE_MS;
+    private Runnable onPhysicalDisconnectCallback;
     private final Runnable[] pendingSlotUnplugs = new Runnable[MAX_CONTROLLERS];
     private boolean onScreenBootSeated = false;
     private final android.os.Handler inputHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -332,7 +335,8 @@ public class WinHandler {
                     resetGyroRuntimeState();
                     gyroTargetController = null;
                 }
-                // Debounced: a real unplug is released after PHYSICAL_DISCONNECT_DEBOUNCE_MS.
+                clearRemovedControllerState(deviceId);
+                // Debounced: a real unplug is released after disconnectDebounceMs.
                 scheduleDeviceRelease(deviceId);
             }
 
@@ -1676,20 +1680,61 @@ public class WinHandler {
         return Math.max(min, Math.min(max, value));
     }
 
+    public void setAlwaysOnVirtualGamepad(boolean enabled) {
+        this.alwaysOnVirtualGamepad = enabled;
+        if (onScreenBootSeated) {
+            inputHandler.post(this::sendGamepadState);
+        }
+    }
+
+    public boolean isAlwaysOnVirtualGamepad() {
+        return alwaysOnVirtualGamepad;
+    }
+
+    public void setDisconnectDebounceMs(long debounceMs) {
+        this.disconnectDebounceMs = Math.max(100L, Math.min(3000L, debounceMs));
+    }
+
+    public long getDisconnectDebounceMs() {
+        return disconnectDebounceMs;
+    }
+
+    public void setOnPhysicalDisconnectCallback(Runnable callback) {
+        this.onPhysicalDisconnectCallback = callback;
+    }
+
+    private void clearRemovedControllerState(int deviceId) {
+        ExternalController controller = controllers.get(deviceId);
+        if (controller != null) {
+            clearGamepadState(controller.state);
+            clearGamepadState(controller.remappedState);
+            Integer slot = deviceToSlot.get(deviceId);
+            if (slot != null && slot >= 0 && slot < MAX_CONTROLLERS) {
+                writeSlotState(slot, deviceId, controller.state);
+            }
+        }
+    }
+
     public void sendGamepadState() {
         final InputControlsView inputControlsView = activity.getInputControlsView();
         if (inputControlsView == null) return;
         final ControlsProfile profile = inputControlsView.getProfile();
         if (profile == null) {
-            releaseSlot(OSC_DEVICE_ID);
+            if (alwaysOnVirtualGamepad) {
+                int slot = assignSlot(OSC_DEVICE_ID);
+                GamepadState neutral = new GamepadState();
+                writeSlotState(slot, OSC_DEVICE_ID, getOutputGamepadState(neutral));
+            } else {
+                releaseSlot(OSC_DEVICE_ID);
+            }
             return;
         }
 
         final GamepadState gamepadState = profile.getGamepadState();
-        final boolean useVirtualGamepad = profile.isVirtualGamepad()
-                && inputControlsView.isShowTouchscreenControls();
+        final boolean useVirtualGamepad = alwaysOnVirtualGamepad
+                || (profile.isVirtualGamepad() && inputControlsView.isShowTouchscreenControls());
 
-        // Handle virtual gamepad (on-screen controls)
+        // Handle virtual gamepad (on-screen controls or always-on virtual slot)
         if (useVirtualGamepad) {
             int slot = assignSlot(OSC_DEVICE_ID);
             writeSlotState(slot, OSC_DEVICE_ID, getOutputGamepadState(gamepadState));
@@ -2364,15 +2409,25 @@ public class WinHandler {
         public final boolean isGameController; // false for OSC and for non-controllers still holding a slot
         public final boolean isOnScreen;       // true only for the OSC row
         public final int override;             // 0..MAX-1 pin, SLOT_IGNORE, or -1 (auto)
+        public final int batteryPercent;       // 0..100, or -1 if unknown
+        public final boolean batteryCharging;
 
         public PlayerSlotInfo(String displayName, String descriptor, int currentSlot,
                               boolean isGameController, boolean isOnScreen, int override) {
+            this(displayName, descriptor, currentSlot, isGameController, isOnScreen, override, -1, false);
+        }
+
+        public PlayerSlotInfo(String displayName, String descriptor, int currentSlot,
+                              boolean isGameController, boolean isOnScreen, int override,
+                              int batteryPercent, boolean batteryCharging) {
             this.displayName = displayName;
             this.descriptor = descriptor;
             this.currentSlot = currentSlot;
             this.isGameController = isGameController;
             this.isOnScreen = isOnScreen;
             this.override = override;
+            this.batteryPercent = batteryPercent;
+            this.batteryCharging = batteryCharging;
         }
     }
 
@@ -2467,9 +2522,26 @@ public class WinHandler {
                 continue;
             Integer slot = descriptorToSlot.get(descriptor);
             Integer override = manualSlotOverrides.get(descriptor);
+            int batteryPct = -1;
+            boolean batteryCharging = false;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                try {
+                    android.hardware.BatteryState bs = device.getBatteryState();
+                    if (bs != null && bs.isPresent()) {
+                        float cap = bs.getCapacity();
+                        if (!Float.isNaN(cap) && cap >= 0f) {
+                            batteryPct = Math.max(0, Math.min(100, Math.round(cap * 100f)));
+                        }
+                        int status = bs.getStatus();
+                        batteryCharging = (status == android.hardware.BatteryState.STATUS_CHARGING
+                                || status == android.hardware.BatteryState.STATUS_FULL);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             byDescriptor.put(descriptor, new PlayerSlotInfo(device.getName(), descriptor,
                     slot != null ? slot : -1, isController, false,
-                    override != null ? override : -1));
+                    override != null ? override : -1, batteryPct, batteryCharging));
         }
         for (ExternalController pad : sdlPads.values()) {
             String descriptor = pad.getId();
@@ -2754,20 +2826,24 @@ public class WinHandler {
             return;
         }
         cancelPendingDeviceRelease(deviceId);
+        final long delayMs = disconnectDebounceMs;
         Runnable release = () -> {
             pendingDeviceReleases.remove(deviceId);
             // Capture the descriptor BEFORE releaseSlot clears the mapping (the device itself is already
             // gone from the system, so InputDevice.getDevice() would return null here).
             String releasedDescriptor = deviceToDescriptor.get(deviceId);
             releaseSlot(deviceId);
-            // Only toast a real tracked controller's departure (a device we'd actually slotted).
-            if (releasedDescriptor != null)
+            // Only notify when a real tracked controller's LAST sub-device departed.
+            if (releasedDescriptor != null && !descriptorToSlot.containsKey(releasedDescriptor)) {
                 Log.d("WinHandler", "Controller disconnected: " + releasedDescriptor);
+                Runnable cb = onPhysicalDisconnectCallback;
+                if (cb != null) cb.run();
+            }
         };
         pendingDeviceReleases.put(deviceId, release);
-        inputHandler.postDelayed(release, PHYSICAL_DISCONNECT_DEBOUNCE_MS);
+        inputHandler.postDelayed(release, delayMs);
         Log.d("WinHandler", "Device " + deviceId + " removed; scheduling slot release in "
-                + PHYSICAL_DISCONNECT_DEBOUNCE_MS + "ms (debounce). Reconnect within the window keeps the slot.");
+                + delayMs + "ms (debounce). Reconnect within the window keeps the slot.");
     }
 
     private void cancelPendingDeviceRelease(int deviceId) {
@@ -2850,7 +2926,11 @@ public class WinHandler {
         if (!sdlPads.isEmpty() && isShadowedBySdl(android.view.InputDevice.getDevice(deviceId)))
             return null;
         if (controllers.containsKey(deviceId)) {
-            return controllers.get(deviceId);
+            android.view.InputDevice cachedDev = android.view.InputDevice.getDevice(deviceId);
+            if (cachedDev != null) {
+                return controllers.get(deviceId);
+            }
+            controllers.remove(deviceId);
         }
         // Sibling sub-device reuse: if another live deviceId of the same physical controller
         // (same descriptor) already has an ExternalController, reuse that instance so both
@@ -2859,12 +2939,23 @@ public class WinHandler {
         if (device != null) {
             String descriptor = device.getDescriptor();
             if (descriptor != null) {
+                List<Integer> staleKeys = null;
+                ExternalController reusable = null;
                 for (Map.Entry<Integer, ExternalController> entry : controllers.entrySet()) {
                     android.view.InputDevice existing = android.view.InputDevice.getDevice(entry.getKey());
-                    if (existing != null && descriptor.equals(existing.getDescriptor())) {
-                        controllers.put(deviceId, entry.getValue());
-                        return entry.getValue();
+                    if (existing == null) {
+                        if (staleKeys == null) staleKeys = new ArrayList<>();
+                        staleKeys.add(entry.getKey());
+                    } else if (reusable == null && descriptor.equals(existing.getDescriptor())) {
+                        reusable = entry.getValue();
                     }
+                }
+                if (staleKeys != null) {
+                    for (Integer staleKey : staleKeys) controllers.remove(staleKey);
+                }
+                if (reusable != null) {
+                    controllers.put(deviceId, reusable);
+                    return reusable;
                 }
             }
         }

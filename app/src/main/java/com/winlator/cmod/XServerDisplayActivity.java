@@ -236,6 +236,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private Runnable configChangedCallback = null;
     private android.os.LocaleList sidebarLocales;
     private boolean isPaused = false;
+    private ImageView pauseIconView;
     private boolean isRelativeMouseMovement = false;
     private boolean isMouseDisabled = false;
     private boolean isCursorHidden = false;
@@ -1119,7 +1120,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     }
                 } else {
                     Log.w("GameSaveManager", "Auto backup skipped after non-zero exit status: " + lastGuestExitStatus);
+                    GameSaveManager.BackupResult crashResult = GameSaveManager.backupCrashCandidate(shortcut);
+                    if (crashResult.ok) {
+                        Log.i("GameSaveManager", "Crash recovery backup saved: " + crashResult.fileCount + " files");
+                    } else {
+                        Log.w("GameSaveManager", "Crash recovery backup skipped/failed: " + crashResult.error);
+                    }
                 }
+            }
+            if (shortcut != null && lastGuestExitStatus == 0) {
+                com.winlator.cmod.container.ShortcutPresetManager.saveLastGoodSnapshot(shortcut);
             }
 
             preloaderDialog.closeOnUiThread();
@@ -1149,6 +1159,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
         unregisterGyroSensor();
         unregisterControllerHotplugWatcher();
+        stopThermalFpsGovernor();
         if (gyroDisplayManager != null) {
             gyroDisplayManager.unregisterDisplayListener(gyroDisplayListener);
             gyroDisplayManager = null;
@@ -1659,6 +1670,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         // Auto-hide implies YIELD: a connecting pad takes the on-screen pad's slot so the overlay can hide.
         winHandler.setOnScreenControllerMode(resolvedAutoHideControlsOnPad()
                 ? Container.ON_SCREEN_MODE_YIELD : resolvedOnScreenControllerMode());
+        winHandler.setAlwaysOnVirtualGamepad(resolvedAlwaysOnVirtualGamepad());
+        winHandler.setDisconnectDebounceMs(resolvedDisconnectDebounceMs());
+        winHandler.setOnPhysicalDisconnectCallback(this::handlePhysicalControllerDisconnect);
         registerControllerHotplugWatcher();
         Log.i("XServerDisplayActivity", "Rumble motors: "
                 + com.winlator.cmod.core.RumbleMotors.label(winHandler.getRumbleMotors()) + " ("
@@ -1812,6 +1826,28 @@ public class XServerDisplayActivity extends AppCompatActivity {
         updateAutoHideForControllers();
     }
 
+    public boolean ctlAlwaysOnVirtualGamepad() { return resolvedAlwaysOnVirtualGamepad(); }
+
+    public void ctlSetAlwaysOnVirtualGamepad(boolean enabled) {
+        if (winHandler == null) return;
+        persistControllerExtra("alwaysOnVirtualGamepad", enabled ? "1" : "0");
+        winHandler.setAlwaysOnVirtualGamepad(enabled);
+    }
+
+    public boolean ctlAutoPauseOnPadDisconnect() { return resolvedAutoPauseOnPadDisconnect(); }
+
+    public void ctlSetAutoPauseOnPadDisconnect(boolean enabled) {
+        persistControllerExtra("autoPauseOnPadDisconnect", enabled ? "1" : "0");
+    }
+
+    public int ctlDisconnectDebounceMs() { return resolvedDisconnectDebounceMs(); }
+
+    public void ctlSetDisconnectDebounceMs(int debounceMs) {
+        int clamped = Math.max(100, Math.min(3000, debounceMs));
+        persistControllerExtra("controllerDisconnectDebounceMs", String.valueOf(clamped));
+        if (winHandler != null) winHandler.setDisconnectDebounceMs(clamped);
+    }
+
     public void ctlResetInput() {
         if (winHandler == null) return;
         winHandler.resetInputPipeline();
@@ -1921,6 +1957,99 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private boolean resolvedAutoHideControlsOnPad() {
         boolean fallback = container != null && container.isAutoHideControlsOnPad();
         return "1".equals(resolvedControllerExtra("autoHideControlsOnPad", fallback ? "1" : "0"));
+    }
+
+    private boolean resolvedAlwaysOnVirtualGamepad() {
+        return "1".equals(resolvedControllerExtra("alwaysOnVirtualGamepad", "0"));
+    }
+
+    private boolean resolvedAutoPauseOnPadDisconnect() {
+        return "1".equals(resolvedControllerExtra("autoPauseOnPadDisconnect", "0"));
+    }
+
+    private int resolvedDisconnectDebounceMs() {
+        int val = resolvedControllerInt("controllerDisconnectDebounceMs", 400);
+        return Math.max(100, Math.min(3000, val));
+    }
+
+    private void handlePhysicalControllerDisconnect() {
+        if (!resolvedAutoPauseOnPadDisconnect() || isPaused || exiting.get() || isFinishing()) return;
+        runOnUiThread(() -> {
+            if (!isPaused && !exiting.get() && !isFinishing()) {
+                setGamePaused(true);
+                AppUtils.showToast(this, getString(R.string.players_auto_pause_disconnect));
+            }
+        });
+    }
+
+    private void setGamePaused(boolean pause) {
+        if (pause == isPaused) return;
+        if (pause) {
+            ProcessHelper.pauseAllWineProcesses();
+            if (pauseIconView != null) pauseIconView.setImageResource(R.drawable.icon_play);
+        } else {
+            ProcessHelper.resumeAllWineProcesses();
+            if (pauseIconView != null) pauseIconView.setImageResource(R.drawable.icon_pause);
+        }
+        isPaused = pause;
+    }
+
+    // ---- Smart thermal FPS scaling (reuses CPUStatus + battery temp + FpsLimiterControl) ----
+    private static final long THERMAL_CHECK_INTERVAL_MS = 5000L;
+    private final com.winlator.cmod.core.ThermalFpsGovernor thermalFpsGovernor =
+            new com.winlator.cmod.core.ThermalFpsGovernor();
+    private boolean thermalFpsScalingEnabled = false;
+    private int userBaseFpsLimit = 0;
+    private int lastAppliedEffectiveFpsLimit = Integer.MIN_VALUE;
+    private final Runnable thermalCheckRunnable = this::tickThermalFpsGovernor;
+
+    public void onFpsLimiterSettingsChanged(int baseLimitFps, boolean thermalScalingEnabled) {
+        this.userBaseFpsLimit = Math.max(0, baseLimitFps);
+        this.thermalFpsScalingEnabled = thermalScalingEnabled;
+        if (!thermalScalingEnabled) {
+            stopThermalFpsGovernor();
+            thermalFpsGovernor.reset();
+            applyEffectiveFpsLimitIfChanged(this.userBaseFpsLimit);
+        } else {
+            tickThermalFpsGovernor();
+        }
+    }
+
+    private void tickThermalFpsGovernor() {
+        handler.removeCallbacks(thermalCheckRunnable);
+        if (exiting.get() || isFinishing() || !thermalFpsScalingEnabled) return;
+        if (!isPaused) {
+            int cpuTempC = com.winlator.cmod.core.CPUStatus.getCpuTempC();
+            int battTempC = readBatteryTempC();
+            int effective = thermalFpsGovernor.evaluate(
+                    true, userBaseFpsLimit, cpuTempC, battTempC, android.os.SystemClock.elapsedRealtime());
+            applyEffectiveFpsLimitIfChanged(effective);
+        }
+        handler.postDelayed(thermalCheckRunnable, THERMAL_CHECK_INTERVAL_MS);
+    }
+
+    private void stopThermalFpsGovernor() {
+        handler.removeCallbacks(thermalCheckRunnable);
+    }
+
+    private void applyEffectiveFpsLimitIfChanged(int effectiveLimit) {
+        if (effectiveLimit == lastAppliedEffectiveFpsLimit) return;
+        lastAppliedEffectiveFpsLimit = effectiveLimit;
+        if (xServerView != null) {
+            xServerView.setFpsLimit(effectiveLimit);
+        }
+    }
+
+    private int readBatteryTempC() {
+        try {
+            android.content.Intent batt = registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (batt == null) return -1;
+            int tenths = batt.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+            return tenths > 0 ? Math.round(tenths / 10f) : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
     }
 
     /** Launch worker thread: seats the on-screen pad on the main thread and waits for it, at most 2 s. */
@@ -2872,16 +3001,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         ViewGroup btItemPause = (ViewGroup) findViewById(R.id.BTItemPause);
         if (btItemPause != null) {
-            ImageView pauseIcon = (ImageView) btItemPause.getChildAt(0);
+            pauseIconView = (ImageView) btItemPause.getChildAt(0);
             btItemPause.setOnClickListener(v -> {
-                if (isPaused) {
-                    ProcessHelper.resumeAllWineProcesses();
-                    if (pauseIcon != null) pauseIcon.setImageResource(R.drawable.icon_pause);
-                } else {
-                    ProcessHelper.pauseAllWineProcesses();
-                    if (pauseIcon != null) pauseIcon.setImageResource(R.drawable.icon_play);
-                }
-                isPaused = !isPaused;
+                setGamePaused(!isPaused);
                 drawerLayout.closeDrawers();
             });
         }

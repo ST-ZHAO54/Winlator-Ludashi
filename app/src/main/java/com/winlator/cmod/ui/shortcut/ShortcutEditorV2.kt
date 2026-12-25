@@ -581,6 +581,19 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
                             DropdownMenuItem(text = { Text(uiStr(R.string.ui_preset_copy_from_game)) }, onClick = { presetsMenu = false; copyDialog = true })
                             DropdownMenuItem(text = { Text(uiStr(R.string.ui_preset_import_settings)) }, onClick = { presetsMenu = false; importLauncher.launch("*/*") })
                             DropdownMenuItem(text = { Text(uiStr(R.string.ui_preset_export_settings)) }, onClick = { presetsMenu = false; exportLauncher.launch(shortcut.name + "-settings.desktop") })
+                            if (ShortcutPresetManager.hasLastGoodSnapshot(shortcut)) {
+                                DropdownMenuItem(
+                                    text = { Text("恢复上次成功配置") },
+                                    onClick = {
+                                        presetsMenu = false
+                                        val snap = ShortcutPresetManager.getLastGoodSnapshot(shortcut)
+                                        if (snap.isNotEmpty()) {
+                                            importDialog = snap
+                                            presetGroups = ShortcutPresetManager.allGroups().toList()
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }

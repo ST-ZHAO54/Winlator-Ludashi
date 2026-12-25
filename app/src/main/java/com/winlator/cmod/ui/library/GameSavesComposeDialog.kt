@@ -118,10 +118,14 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
     SideEffect { onBusyChanged(busy) }
     var autoBackup by remember { mutableStateOf(GameSaveManager.isAutoBackupEnabled(shortcut)) }
     var latest by remember { mutableStateOf(GameSaveManager.getLatestBackup(shortcut)) }
+    var backups by remember { mutableStateOf(GameSaveManager.listBackups(shortcut)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<File?>(null) }
+    var pendingDelete by remember { mutableStateOf<File?>(null) }
 
     fun refreshLatest() {
         latest = GameSaveManager.getLatestBackup(shortcut)
+        backups = GameSaveManager.listBackups(shortcut)
     }
 
     fun rescan() {
@@ -141,7 +145,7 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
 
     LaunchedEffect(shortcut.file.path) {
         roots = withContext(Dispatchers.IO) { GameSaveManager.getSaveRoots(shortcut) }
-        latest = GameSaveManager.getLatestBackup(shortcut)
+        refreshLatest()
         loading = false
     }
 
@@ -170,6 +174,81 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                             latest?.let(::backupLabel) ?: uiStr(R.string.ui_no_backup_yet),
                             style = MaterialTheme.typography.bodyMedium
                         )
+                    }
+                }
+
+                if (backups.isNotEmpty()) {
+                    Text(
+                        "备份历史 (${backups.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        backups.forEach { file ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = WinZShapes.Small,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .2f)
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            backupBadge(file),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            file.name,
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            formatBackupSize(file.length()),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                                .format(Date(file.lastModified())),
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        TextButton(
+                                            onClick = { if (!busy) pendingRestore = file },
+                                            enabled = !busy,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(uiStr(R.string.ui_restore), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        TextButton(
+                                            onClick = { if (!busy) pendingDelete = file },
+                                            enabled = !busy,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                uiStr(R.string.ui_delete),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -261,12 +340,10 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                         Text(uiStr(R.string.ui_back_up_now))
                     }
 
-                    var confirmRestore by remember { mutableStateOf(false) }
-
                     OutlinedButton(
                         onClick = {
                             if (!busy && latest != null) {
-                                confirmRestore = true
+                                pendingRestore = latest
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -274,42 +351,76 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                     ) {
                         Text(uiStr(R.string.ui_restore))
                     }
-
-                    if (confirmRestore) {
-                        AlertDialog(
-                            onDismissRequest = { confirmRestore = false },
-                            title = { Text(uiStr(R.string.ui_restore)) },
-                            text = { Text("Restore the latest backup? Current save files will be overwritten (a safety copy pre-restore.zip.bak is saved automatically).") },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    confirmRestore = false
-                                    if (!busy) {
-                                        busy = true
-                                        message = uiStr(R.string.ui_restoring_latest_backup)
-                                        scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                GameSaveManager.restoreLatest(shortcut)
-                                            }
-                                            message = if (result.ok) {
-                                                "Restored ${result.fileCount} files."
-                                            } else {
-                                                uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
-                                            }
-                                            busy = false
-                                        }
-                                    }
-                                }) {
-                                    Text(uiStr(R.string.ui_restore))
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { confirmRestore = false }) {
-                                    Text(uiStr(R.string.cancel))
-                                }
-                            }
-                        )
-                    }
                 }
+
+    pendingRestore?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text(uiStr(R.string.ui_restore)) },
+            text = { Text("恢复备份 ${target.name}？当前存档将被覆盖（系统会自动保存一份 pre-restore.zip.bak 安全副本）。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val chosen = target
+                    pendingRestore = null
+                    if (!busy) {
+                        busy = true
+                        message = uiStr(R.string.ui_restoring_latest_backup)
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                GameSaveManager.restoreFile(shortcut, chosen)
+                            }
+                            refreshLatest()
+                            message = if (result.ok) {
+                                "Restored ${result.fileCount} files from ${chosen.name}."
+                            } else {
+                                uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
+                            }
+                            busy = false
+                        }
+                    }
+                }) {
+                    Text(uiStr(R.string.ui_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) {
+                    Text(uiStr(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(uiStr(R.string.ui_delete)) },
+            text = { Text("确定删除备份文件 ${target.name}？此操作不可撤销。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val chosen = target
+                    pendingDelete = null
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                GameSaveManager.deleteBackup(shortcut, chosen)
+                            }
+                            refreshLatest()
+                            message = if (ok) "Deleted ${chosen.name}." else "Could not delete ${chosen.name}."
+                            busy = false
+                        }
+                    }
+                }) {
+                    Text(uiStr(R.string.ui_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(uiStr(R.string.cancel))
+                }
+            }
+        )
+    }
 
     TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).padding(top = 4.dp), enabled = !busy) { Text(uiStr(R.string.ui_close)) }
 }
@@ -317,4 +428,19 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
 private fun backupLabel(file: File): String {
     val date = SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault()).format(Date(file.lastModified()))
     return "${file.name}\n$date"
+}
+
+private fun backupBadge(file: File): String = when {
+    file.name == "auto-latest.zip" -> "自动"
+    file.name == "auto-prev.zip" -> "上一版"
+    file.name.startsWith("auto-history-") -> "历史"
+    file.name == GameSaveManager.PRE_RESTORE_FILE -> "恢复前"
+    file.name == GameSaveManager.CRASH_CANDIDATE_FILE -> "异常退出"
+    else -> "手动"
+}
+
+private fun formatBackupSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
 }

@@ -133,4 +133,58 @@ public final class ShortcutPresetManager {
     public static boolean[] allGroups() {
         return new boolean[]{true,true,true,true,true,true};
     }
+
+    public static final String EXTRA_LAST_GOOD_SNAPSHOT = "lastGoodConfigSnapshot";
+    public static final String EXTRA_LAST_GOOD_TIME_MS = "lastGoodConfigTimeMs";
+
+    /** Saves a compact single-line JSON snapshot of the shortcut's effective settings. */
+    public static void saveLastGoodSnapshot(Shortcut shortcut) {
+        if (shortcut == null || shortcut.container == null) return;
+        try {
+            Map<String, String> effective = effectiveSettings(shortcut);
+            JSONObject obj = new JSONObject();
+            for (Map.Entry<String, String> e : effective.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    obj.put(e.getKey(), e.getValue());
+                }
+            }
+            String json = obj.toString().replace("\r", "\\r").replace("\n", "\\n");
+            shortcut.putExtra(EXTRA_LAST_GOOD_SNAPSHOT, json);
+            shortcut.putExtra(EXTRA_LAST_GOOD_TIME_MS, String.valueOf(System.currentTimeMillis()));
+            shortcut.saveData();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean hasLastGoodSnapshot(Shortcut shortcut) {
+        if (shortcut == null) return false;
+        String json = shortcut.getExtra(EXTRA_LAST_GOOD_SNAPSHOT, "");
+        return json != null && !json.isEmpty();
+    }
+
+    public static long getLastGoodSnapshotTimeMs(Shortcut shortcut) {
+        if (shortcut == null) return 0L;
+        try {
+            return Long.parseLong(shortcut.getExtra(EXTRA_LAST_GOOD_TIME_MS, "0"));
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
+    }
+
+    public static Map<String, String> getLastGoodSnapshot(Shortcut shortcut) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (shortcut == null) return out;
+        String json = shortcut.getExtra(EXTRA_LAST_GOOD_SNAPSHOT, "");
+        if (json == null || json.isEmpty()) return out;
+        try {
+            JSONObject obj = new JSONObject(json);
+            Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                out.put(k, obj.optString(k, ""));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
 }

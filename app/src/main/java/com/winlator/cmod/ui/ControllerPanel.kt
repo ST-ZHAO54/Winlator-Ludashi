@@ -127,9 +127,14 @@ private fun PlayersTab(activity: XServerDisplayActivity, winHandler: WinHandler)
             val name = if (info.isOnScreen) stringResource(R.string.players_on_screen) else info.displayName
             val now = if (info.currentSlot >= 0) stringResource(R.string.players_now_player, info.currentSlot + 1)
                       else stringResource(R.string.players_now_none)
+            val statusLine = when {
+                info.isOnScreen || info.batteryPercent < 0 -> now
+                info.batteryCharging -> "$now · " + stringResource(R.string.players_battery_charging_pct, info.batteryPercent)
+                else -> "$now · " + stringResource(R.string.ui_battery_pct, info.batteryPercent)
+            }
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(now, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(statusLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Positions: 0 Auto, 1..4 Player 1..4, 5 Ignore.
@@ -168,6 +173,28 @@ private fun PlayersTab(activity: XServerDisplayActivity, winHandler: WinHandler)
             autoHide = it
             activity.ctlSetAutoHideControlsOnPad(it)
             tick++
+        }
+        var alwaysOnVirtual by remember { mutableStateOf(activity.ctlAlwaysOnVirtualGamepad()) }
+        SwitchRow(stringResource(R.string.players_always_on_virtual), alwaysOnVirtual) {
+            alwaysOnVirtual = it
+            activity.ctlSetAlwaysOnVirtualGamepad(it)
+            tick++
+        }
+        var autoPauseDisconnect by remember { mutableStateOf(activity.ctlAutoPauseOnPadDisconnect()) }
+        SwitchRow(stringResource(R.string.players_auto_pause_disconnect), autoPauseDisconnect) {
+            autoPauseDisconnect = it
+            activity.ctlSetAutoPauseOnPadDisconnect(it)
+        }
+        Label(stringResource(R.string.players_disconnect_debounce))
+        val debounceValues = listOf(200, 400, 800, 1500)
+        var debounceIdx by remember {
+            val cur = activity.ctlDisconnectDebounceMs()
+            val idx = debounceValues.indices.minByOrNull { kotlin.math.abs(debounceValues[it] - cur) } ?: 1
+            mutableIntStateOf(idx)
+        }
+        Dropdown(stringArrayResource(R.array.players_disconnect_debounce_entries).toList(), debounceIdx) { idx ->
+            debounceIdx = idx
+            activity.ctlSetDisconnectDebounceMs(debounceValues[idx])
         }
     }
     OutlinedButton({ activity.ctlResetInput(); tick++ }, Modifier.fillMaxWidth(), shape = WinZShapes.Medium) {

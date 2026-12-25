@@ -51,6 +51,10 @@ public final class GameSaveManager {
     private static final String CUSTOM_ENTRY_PREFIX = ".ludashi-save-folder/";
     public static final String PREF_ALL_SHORTCUTS = "game_saves_all_shortcuts";
     private static final String AUTO_FILE = "auto-latest.zip";
+    private static final String AUTO_PREV_FILE = "auto-prev.zip";
+    public static final String PRE_RESTORE_FILE = "pre-restore.zip.bak";
+    public static final String CRASH_CANDIDATE_FILE = "crash-candidate.zip.bak";
+    private static final int MAX_AUTO_HISTORY = 5;
     private static final String MAP_FILE = "save.json";
     private static final int KEEP_THRESHOLD = 50;
 
@@ -329,6 +333,64 @@ public final class GameSaveManager {
         return latest;
     }
 
+    public static List<File> listBackups(Shortcut shortcut) {
+        File dir = getGameDir(shortcut);
+        File[] files = dir.listFiles((d, name) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".tmp")) return false;
+            return lower.endsWith(".zip")
+                    || name.equals(PRE_RESTORE_FILE)
+                    || name.equals(CRASH_CANDIDATE_FILE);
+        });
+        if (files == null || files.length == 0) return Collections.emptyList();
+        List<File> list = new ArrayList<>();
+        Collections.addAll(list, files);
+        list.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return list;
+    }
+
+    public static boolean deleteBackup(Shortcut shortcut, File archive) {
+        if (shortcut == null || archive == null || !archive.isFile()) return false;
+        try {
+            File gameDir = getGameDir(shortcut).getCanonicalFile();
+            File target = archive.getCanonicalFile();
+            if (!gameDir.equals(target.getParentFile())) return false;
+            return target.delete();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void rotateAutoBackups(File gameDir, File latest) {
+        // Keep up to MAX_AUTO_HISTORY versions: auto-latest.zip, auto-prev.zip,
+        // and auto-history-1..3.zip (backward compatible with auto-prev.zip).
+        int historySlots = Math.max(0, MAX_AUTO_HISTORY - 2);
+        for (int i = historySlots; i >= 1; i--) {
+            File dest = new File(gameDir, "auto-history-" + i + ".zip");
+            if (i == historySlots && dest.exists()) dest.delete();
+            File src = (i == 1)
+                    ? new File(gameDir, AUTO_PREV_FILE)
+                    : new File(gameDir, "auto-history-" + (i - 1) + ".zip");
+            if (src.exists()) {
+                if (dest.exists()) dest.delete();
+                if (!src.renameTo(dest)) {
+                    FileUtils.copy(src, dest);
+                    src.delete();
+                }
+            }
+        }
+        File prev = new File(gameDir, AUTO_PREV_FILE);
+        if (prev.exists()) prev.delete();
+        if (!latest.renameTo(prev) && !latest.delete()) {
+            Log.w(TAG, "Could not rotate previous auto backup");
+        }
+    }
+
+    /** Saves a separate .bak snapshot after a non-zero guest exit without touching normal auto backups. */
+    public static BackupResult backupCrashCandidate(Shortcut shortcut) {
+        return writeBackupArchive(shortcut, true, CRASH_CANDIDATE_FILE, false);
+    }
+
     public static List<String> getSaveRoots(Shortcut shortcut) {
         List<String> selected = getSaveFolders(shortcut);
         if (!selected.isEmpty()) return selected;
@@ -346,6 +408,14 @@ public final class GameSaveManager {
     }
 
     public static BackupResult backup(Shortcut shortcut, boolean automatic) {
+        String targetName = automatic
+                ? AUTO_FILE
+                : sanitize(shortcut.name) + "_" + System.currentTimeMillis() + ".zip";
+        return writeBackupArchive(shortcut, automatic, targetName, automatic);
+    }
+
+    private static BackupResult writeBackupArchive(Shortcut shortcut, boolean requireScopedRoots,
+                                                   String targetName, boolean rotateAuto) {
         try {
             List<File> customs = customSaveFolders(shortcut);
             File custom = customs.isEmpty() ? null : customs.get(0);
@@ -361,7 +431,7 @@ public final class GameSaveManager {
 
             List<String> roots = custom == null ? getSaveRoots(shortcut) : Collections.emptyList();
             boolean wholeProfile = custom == null && roots.isEmpty();
-            if (automatic && wholeProfile) {
+            if (requireScopedRoots && wholeProfile) {
                 return new BackupResult(false, null, 0, false, "No per-game save location detected");
             }
 
@@ -376,9 +446,7 @@ public final class GameSaveManager {
                 return new BackupResult(false, null, 0, wholeProfile, "Could not create save folder");
             }
 
-            File out = automatic
-                    ? new File(gameDir, AUTO_FILE)
-                    : new File(gameDir, sanitize(shortcut.name) + "_" + System.currentTimeMillis() + ".zip");
+            File out = new File(gameDir, targetName);
             File tmp = new File(gameDir, out.getName() + ".tmp");
             if (tmp.exists()) tmp.delete();
 
@@ -405,13 +473,8 @@ public final class GameSaveManager {
                 return new BackupResult(false, null, 0, wholeProfile, "No save files to back up");
             }
 
-            if (automatic && out.exists()) {
-                File prev = new File(gameDir, "auto-prev.zip");
-                if (prev.exists()) prev.delete();
-                if (!out.renameTo(prev) && !out.delete()) {
-                    tmp.delete();
-                    return new BackupResult(false, null, count, wholeProfile, "Could not replace previous backup");
-                }
+            if (rotateAuto && out.exists()) {
+                rotateAutoBackups(gameDir, out);
             } else if (out.exists() && !out.delete()) {
                 tmp.delete();
                 return new BackupResult(false, null, count, wholeProfile, "Could not replace previous backup");
@@ -433,8 +496,11 @@ public final class GameSaveManager {
     }
 
     public static RestoreResult restoreLatest(Shortcut shortcut) {
-        File archive = getLatestBackup(shortcut);
-        if (archive == null) return new RestoreResult(false, 0, "No backup found");
+        return restoreFile(shortcut, getLatestBackup(shortcut));
+    }
+
+    public static RestoreResult restoreFile(Shortcut shortcut, File archive) {
+        if (archive == null || !archive.isFile()) return new RestoreResult(false, 0, "No backup found");
 
         try {
             File profile = profileDir(shortcut);
@@ -472,8 +538,8 @@ public final class GameSaveManager {
                         }
                     }
                     if (!preSources.isEmpty()) {
-                        File preOut = new File(gameDir, "pre-restore.zip.bak");
-                        File preTmp = new File(gameDir, "pre-restore.zip.bak.tmp");
+                        File preOut = new File(gameDir, PRE_RESTORE_FILE);
+                        File preTmp = new File(gameDir, PRE_RESTORE_FILE + ".tmp");
                         if (preTmp.exists()) preTmp.delete();
                         int preCount = writeZip(preSources, preTmp);
                         if (preCount > 0) {

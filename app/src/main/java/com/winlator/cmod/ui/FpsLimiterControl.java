@@ -20,6 +20,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -33,6 +34,7 @@ import com.winlator.cmod.widget.XServerRendererView;
 public class FpsLimiterControl extends LinearLayout {
     private static final String EXTRA_ENABLED = "nativeFpsLimiterEnabled";
     private static final String EXTRA_LIMIT = "nativeFpsLimit";
+    public static final String EXTRA_THERMAL_SCALING = "thermalFpsScaling";
     private static final int SLIDER_MAX_FPS = 120;
     private static final int STEP_FPS = 5;
     private static final int CUSTOM_POSITION = SLIDER_MAX_FPS / STEP_FPS;
@@ -41,6 +43,7 @@ public class FpsLimiterControl extends LinearLayout {
     private final TextView valueLabel;
     private final TextView title;
     private final NumericEditText customValue;
+    private final Switch thermalToggle;
 
     private boolean initializing = true;
     private boolean stateLoaded;
@@ -168,6 +171,18 @@ public class FpsLimiterControl extends LinearLayout {
             @Override public void afterTextChanged(Editable s) { }
         });
 
+        thermalToggle = new Switch(context);
+        thermalToggle.setText("智能温控限帧");
+        thermalToggle.setTextColor(onSurface);
+        thermalToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        thermalToggle.setGravity(Gravity.CENTER_VERTICAL);
+        thermalToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!initializing) saveAndApply();
+        });
+        LayoutParams thermalParams = new LayoutParams(LayoutParams.MATCH_PARENT, dp(42));
+        thermalParams.topMargin = dp(6);
+        sliderGroup.addView(thermalToggle, thermalParams);
+
         updateLimitUi();
         post(this::bindWhenReady);
     }
@@ -202,21 +217,27 @@ public class FpsLimiterControl extends LinearLayout {
         String savedLimit;
         String oldPreset;
         String oldEnabled;
+        String savedThermal;
 
         if (shortcutStore != null) {
             savedLimit = shortcutStore.getExtra(EXTRA_LIMIT, "");
             oldPreset = shortcutStore.getExtra("graphicsFpsPreset", "");
             oldEnabled = shortcutStore.getExtra(EXTRA_ENABLED, "");
+            savedThermal = shortcutStore.getExtra(EXTRA_THERMAL_SCALING, "");
 
             if (savedLimit.isEmpty() && oldPreset.isEmpty() && oldEnabled.isEmpty()) {
                 savedLimit = container.getExtra(EXTRA_LIMIT, "");
                 oldPreset = container.getExtra("graphicsFpsPreset", "");
                 oldEnabled = container.getExtra(EXTRA_ENABLED, "");
             }
+            if (savedThermal.isEmpty()) {
+                savedThermal = container.getExtra(EXTRA_THERMAL_SCALING, "0");
+            }
         } else {
             savedLimit = container.getExtra(EXTRA_LIMIT, "");
             oldPreset = container.getExtra("graphicsFpsPreset", "");
             oldEnabled = container.getExtra(EXTRA_ENABLED, "");
+            savedThermal = container.getExtra(EXTRA_THERMAL_SCALING, "0");
         }
 
         int limit = parsePositiveOrZero(savedLimit);
@@ -235,6 +256,7 @@ public class FpsLimiterControl extends LinearLayout {
             slider.setProgress(Math.max(0, limit) / STEP_FPS);
             customValue.setText("");
         }
+        thermalToggle.setChecked("1".equals(savedThermal));
 
         updateLimitUi();
         initializing = false;
@@ -245,6 +267,7 @@ public class FpsLimiterControl extends LinearLayout {
         if (activity == null) return;
 
         int chosen = getChosenLimit();
+        boolean thermalEnabled = thermalToggle.isChecked();
         Container container = activity.getContainer();
         if (container != null) {
             // Share the session object so later sidebar saves cannot overwrite
@@ -253,16 +276,17 @@ public class FpsLimiterControl extends LinearLayout {
             if (shortcutStore != null) {
                 shortcutStore.putExtra(EXTRA_ENABLED, null);
                 shortcutStore.putExtra(EXTRA_LIMIT, String.valueOf(chosen));
+                shortcutStore.putExtra(EXTRA_THERMAL_SCALING, thermalEnabled ? "1" : "0");
                 shortcutStore.saveData();
             } else {
                 container.putExtra(EXTRA_ENABLED, null);
                 container.putExtra(EXTRA_LIMIT, String.valueOf(chosen));
+                container.putExtra(EXTRA_THERMAL_SCALING, thermalEnabled ? "1" : "0");
                 container.saveData();
             }
         }
 
-        XServerRendererView renderer = activity.getXServerView();
-        if (renderer != null) renderer.setFpsLimit(chosen);
+        activity.onFpsLimiterSettingsChanged(chosen, thermalEnabled);
     }
 
     private void applyCurrentLimit() {
@@ -273,7 +297,12 @@ public class FpsLimiterControl extends LinearLayout {
     }
 
     private void applyEffectiveLimit(XServerRendererView renderer) {
-        renderer.setFpsLimit(getChosenLimit());
+        XServerDisplayActivity activity = findActivity();
+        if (activity != null) {
+            activity.onFpsLimiterSettingsChanged(getChosenLimit(), thermalToggle.isChecked());
+        } else {
+            renderer.setFpsLimit(getChosenLimit());
+        }
     }
 
     private int getChosenLimit() {

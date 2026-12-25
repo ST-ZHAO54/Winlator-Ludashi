@@ -145,6 +145,12 @@ public class SidebarCleanupView extends View implements SharedPreferences.OnShar
             addHudOptionRow(metrics,
                     "Battery Temp", WinlatorHUD.SHOW_BATTERY_TEMP,
                     "Charge State", WinlatorHUD.SHOW_CHARGE_STATE);
+            addHudOptionRow(metrics,
+                    "1% Low FPS", WinlatorHUD.SHOW_LOW_1PCT,
+                    "FPS/W", WinlatorHUD.SHOW_FPS_PER_WATT);
+            addHudOptionRow(metrics,
+                    "Frametime Graph", WinlatorHUD.SHOW_FRAMETIME_GRAPH,
+                    "", 0);
 
             SharedPreferences hudPrefs = getContext().getSharedPreferences(
                     WinlatorHUD.PREFS, Context.MODE_PRIVATE);
@@ -177,7 +183,11 @@ public class SidebarCleanupView extends View implements SharedPreferences.OnShar
         row.setGravity(Gravity.CENTER_VERTICAL);
 
         row.addView(createHudMetricCheckBox(leftLabel, leftBit), weightedHudOptionParams());
-        row.addView(createHudMetricCheckBox(rightLabel, rightBit), weightedHudOptionParams());
+        if (rightBit != 0) {
+            row.addView(createHudMetricCheckBox(rightLabel, rightBit), weightedHudOptionParams());
+        } else {
+            row.addView(new View(getContext()), weightedHudOptionParams());
+        }
         parent.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
     }
