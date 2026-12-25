@@ -3579,9 +3579,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         Spinner fps = findViewById(R.id.SPNativeFPS);
         SeekBar sharpness = findViewById(R.id.SBSharpness);
         if (enabled == null || upscaler == null || postFx == null || sharpness == null) return;
+        int filterMode = enabled.isChecked()
+                ? Math.max(0, upscaler.getSelectedItemPosition()) + 2 : 0;
         String[][] values = {
-            {"graphicsFilterMode", enabled.isChecked()
-                ? String.valueOf(Math.max(0, upscaler.getSelectedItemPosition()) + 2) : "0"},
+            {"graphicsFilterMode", String.valueOf(filterMode)},
             {"graphicsPostFXMode", String.valueOf(Math.max(0, postFx.getSelectedItemPosition()))},
             {"graphicsSharpness", String.valueOf(sharpness.getValue())},
             {"graphicsColorMode", "0"}
@@ -3593,6 +3594,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (shortcut != null) shortcut.putExtra("graphicsFpsPreset", preset);
             else container.putExtra("graphicsFpsPreset", preset);
         }
+        if (shortcut != null) shortcut.setRendererFilterMode(filterMode);
+        else container.setRendererFilterMode(filterMode);
         for (String[] value : values) {
             if (shortcut != null) shortcut.putExtra(value[0], value[1]);
             else container.putExtra(value[0], value[1]);
