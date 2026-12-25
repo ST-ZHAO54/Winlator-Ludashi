@@ -284,7 +284,7 @@ void EGLRenderer::renderWindows() {
 
 void EGLRenderer::renderCursor() {
     jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
-    std::shared_ptr<Window> pointWindow;
+    Window* pointWindow = nullptr;
     if (pointWindowObj != nullptr) {
         jint id = env->GetIntField(pointWindowObj, cache->windowID);
         env->DeleteLocalRef(pointWindowObj);
