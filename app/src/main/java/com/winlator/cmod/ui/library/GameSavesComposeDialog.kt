@@ -304,7 +304,7 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                             },
                             dismissButton = {
                                 TextButton(onClick = { confirmRestore = false }) {
-                                    Text(uiStr(R.string.ui_cancel))
+                                    Text(uiStr(R.string.cancel))
                                 }
                             }
                         )
