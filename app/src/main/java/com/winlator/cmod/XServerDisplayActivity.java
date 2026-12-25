@@ -211,9 +211,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
     public boolean presentRR;
     public boolean precisePresentation;
     public int textureFilter;
-    private short taskAffinityMask = 0;
-    private short taskAffinityMaskWoW64 = 0;
+    private int taskAffinityMask = 0;
+    private int taskAffinityMaskWoW64 = 0;
     private String wineCpuTopologyValue = "";
+    private volatile int lastGuestExitStatus = 0;
+    private boolean immediatePresentRequested = false;
+    private float capturedMouseRemX = 0f;
+    private float capturedMouseRemY = 0f;
+    private android.os.HandlerThread gyroSensorThread;
+    private Handler gyroSensorHandler;
     private int frameRatingWindowId = -1;
 
     private int activeRendererWindowId = -1;
@@ -528,15 +534,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
         applyGyroConfig();
         applyControllerConfig();
 
-        taskAffinityMask = (short) ProcessHelper.getAffinityMask(container.getCPUList(true));
-        taskAffinityMaskWoW64 = (short) ProcessHelper.getAffinityMask(container.getCPUListWoW64(true));
+        taskAffinityMask = ProcessHelper.getAffinityMask(container.getCPUList(true));
+        taskAffinityMaskWoW64 = ProcessHelper.getAffinityMask(container.getCPUListWoW64(true));
 
         String affinityCpuList = container.getCPUList(true);
 
         if (shortcut != null) {
-            affinityCpuList = shortcut.getExtra("cpuList", container.getCPUList(true));
-            taskAffinityMask = (short) ProcessHelper.getAffinityMask(affinityCpuList);
-            taskAffinityMaskWoW64 = taskAffinityMask;
+            String shortcutCpuList = shortcut.getExtra("cpuList", "");
+            if (!shortcutCpuList.isEmpty()) {
+                affinityCpuList = shortcutCpuList;
+                taskAffinityMask = ProcessHelper.getAffinityMask(affinityCpuList);
+                if (!shortcutCpuList.equals(container.getFallbackCPUList())) {
+                    taskAffinityMaskWoW64 = taskAffinityMask;
+                }
+            }
         }
 
         boolean syncCpuTopology = shortcut != null
@@ -873,13 +884,27 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
             case MotionEvent.ACTION_MOVE:
             case MotionEvent.ACTION_HOVER_MOVE: {
-                float[] p = XForm.transformPoint(xform, event.getX(), event.getY());
-                int dx = (int) p[0];
-                int dy = (int) p[1];
-                if (xServer.isRelativeMouseMovement())
-                    winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
-                else
-                    xServer.injectPointerMoveDelta(dx, dy);
+                float totalX = 0f;
+                float totalY = 0f;
+                int historySize = event.getHistorySize();
+                for (int i = 0; i < historySize; i++) {
+                    totalX += event.getHistoricalX(i);
+                    totalY += event.getHistoricalY(i);
+                }
+                totalX += event.getX();
+                totalY += event.getY();
+                capturedMouseRemX += totalX;
+                capturedMouseRemY += totalY;
+                int dx = (int) capturedMouseRemX;
+                int dy = (int) capturedMouseRemY;
+                capturedMouseRemX -= dx;
+                capturedMouseRemY -= dy;
+                if (dx != 0 || dy != 0) {
+                    if (xServer.isRelativeMouseMovement())
+                        winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                    else
+                        xServer.injectPointerMoveDelta(dx, dy);
+                }
                 break;
             }
             case MotionEvent.ACTION_SCROLL: {
@@ -1085,11 +1110,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 }
             }
             if (shortcut != null && GameSaveManager.shouldAutoBackup(this, shortcut)) {
-                GameSaveManager.BackupResult saveResult = GameSaveManager.backup(shortcut, true);
-                if (saveResult.ok) {
-                    Log.i("GameSaveManager", "Auto backup completed: " + saveResult.fileCount + " files");
+                if (lastGuestExitStatus == 0) {
+                    GameSaveManager.BackupResult saveResult = GameSaveManager.backup(shortcut, true);
+                    if (saveResult.ok) {
+                        Log.i("GameSaveManager", "Auto backup completed: " + saveResult.fileCount + " files");
+                    } else {
+                        Log.w("GameSaveManager", "Auto backup skipped/failed: " + saveResult.error);
+                    }
                 } else {
-                    Log.w("GameSaveManager", "Auto backup skipped/failed: " + saveResult.error);
+                    Log.w("GameSaveManager", "Auto backup skipped after non-zero exit status: " + lastGuestExitStatus);
                 }
             }
 
@@ -1254,22 +1283,33 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (sensor == null) return;
         if (gyroListenerRegistered && registeredGyroSensorType == sensor.getType()) return;
         if (gyroListenerRegistered) sensorManager.unregisterListener(gyroListener);
+        if (gyroSensorThread == null) {
+            gyroSensorThread = new android.os.HandlerThread("WinlatorGyro", android.os.Process.THREAD_PRIORITY_DISPLAY);
+            gyroSensorThread.start();
+            gyroSensorHandler = new Handler(gyroSensorThread.getLooper());
+        }
         // 200 Hz (5 ms) instead of SENSOR_DELAY_GAME's ~50 Hz: up to 15 ms less aim latency. WinHandler
         // scales its filtering by the real sample interval, so the feel does not change.
-        sensorManager.registerListener(gyroListener, sensor, GYRO_SAMPLING_PERIOD_US);
+        sensorManager.registerListener(gyroListener, sensor, GYRO_SAMPLING_PERIOD_US, gyroSensorHandler);
         gyroListenerRegistered = true;
         registeredGyroSensorType = sensor.getType();
         winHandler.resetGyroRuntimeState();
     }
 
     private void unregisterGyroSensor() {
-        if (sensorManager == null || !gyroListenerRegistered) return;
-        sensorManager.unregisterListener(gyroListener);
-        gyroListenerRegistered = false;
-        registeredGyroSensorType = -1;
-        // With the listener gone nothing arrives to un-latch a toggled-on gyro, so clear it here or the
-        // overlay would stay frozen into the last gamepad state the game saw.
-        if (winHandler != null) winHandler.resetGyroRuntimeState();
+        if (sensorManager != null && gyroListenerRegistered) {
+            sensorManager.unregisterListener(gyroListener);
+            gyroListenerRegistered = false;
+            registeredGyroSensorType = -1;
+            // With the listener gone nothing arrives to un-latch a toggled-on gyro, so clear it here or the
+            // overlay would stay frozen into the last gamepad state the game saw.
+            if (winHandler != null) winHandler.resetGyroRuntimeState();
+        }
+        if (gyroSensorThread != null) {
+            gyroSensorThread.quitSafely();
+            gyroSensorThread = null;
+            gyroSensorHandler = null;
+        }
     }
 
     // Rate samples are raw device axes. Bannerlator's mapping (x -> stick X, y -> stick Y) is the one
@@ -2392,6 +2432,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (shortcut != null)
                 com.winlator.cmod.core.OpenGLDriverDefaults.migrateAutomaticMesaOverride(shortcut);
             envVars.putAll(shortcut != null ? shortcut.getEffectiveEnvVars() : container.getEnvVars());
+            if (immediatePresentRequested && "0".equals(envVars.get("WRAPPER_MAX_IMAGE_COUNT"))) {
+                envVars.put("WRAPPER_MAX_IMAGE_COUNT", "1");
+            }
 
             applyOpenGLDriverEnvVars();
 
@@ -2422,6 +2465,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     shortcut != null
                             ? shortcut.getExtra("fexcorePreset", container.getFEXCorePreset())
                             : container.getFEXCorePreset());
+            guestProgramLauncherComponent.setInitialAffinityMask(taskAffinityMask);
         }
 
         if (overrideEnvVars != null) {
@@ -2479,7 +2523,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         com.winlator.cmod.core.BannerinXInput.LaunchControl bxControl =
                 com.winlator.cmod.core.BannerinXInput.launchControlMode(bxinputSync, false);
         guestProgramLauncherComponent.setBannerinLaunchControl(bxControl.xinputMode, bxControl.xinputFlags);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
+        guestProgramLauncherComponent.setTerminationCallback((status) -> {
+            lastGuestExitStatus = status;
+            runOnUiThread(this::exit);
+        });
 
         environment.addComponent(guestProgramLauncherComponent);
 
@@ -4455,11 +4502,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         String maxDeviceMemory = graphicsDriverConfig.get("maxDeviceMemory");
-        if (maxDeviceMemory != null && Integer.parseInt(maxDeviceMemory) > 0)
-            envVars.put("WRAPPER_VMEM_MAX_SIZE", maxDeviceMemory);
+        if (maxDeviceMemory != null && !maxDeviceMemory.isEmpty()) {
+            try {
+                if (Integer.parseInt(maxDeviceMemory) > 0)
+                    envVars.put("WRAPPER_VMEM_MAX_SIZE", maxDeviceMemory);
+            } catch (NumberFormatException ignored) {}
+        }
 
         String presentMode = graphicsDriverConfig.get("presentMode");
-        if (presentMode.contains("immediate")) {
+        immediatePresentRequested = presentMode != null && presentMode.contains("immediate");
+        if (immediatePresentRequested) {
             envVars.put("WRAPPER_MAX_IMAGE_COUNT", "1");
         }
         envVars.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
@@ -4468,8 +4520,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
         envVars.put("WRAPPER_RESOURCE_TYPE", resourceType);
 
         String syncFrame = graphicsDriverConfig.get("syncFrame");
-        if (syncFrame.equals("1"))
-            envVars.put("MESA_VK_WSI_DEBUG", "forcesync");
+        if ("1".equals(syncFrame)) {
+            if (envVars.has("MESA_VK_WSI_DEBUG")) {
+                String existing = envVars.get("MESA_VK_WSI_DEBUG");
+                if (!existing.contains("forcesync"))
+                    envVars.put("MESA_VK_WSI_DEBUG", existing.isEmpty() ? "forcesync" : existing + ",forcesync");
+            } else {
+                envVars.put("MESA_VK_WSI_DEBUG", "forcesync");
+            }
+        }
 
         String disablePresentWait = graphicsDriverConfig.get("disablePresentWait");
         envVars.put("WRAPPER_DISABLE_PRESENT_WAIT", disablePresentWait);
@@ -4519,30 +4578,21 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        boolean handledByWinHandler = false;
-        boolean handledByTouchpadView = false;
         if (controllerTestActive && controllerTestMotion(event)) return true;
+        if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START))
+            return super.dispatchGenericMotionEvent(event);
 
-        if (winHandler != null) {
-            handledByWinHandler = winHandler.onGenericMotionEvent(event);
-            if (handledByWinHandler) {
+        if (inputControlsView != null && inputControlsView.getVisibility() == View.VISIBLE
+                && inputControlsView.onGenericMotionEvent(event))
+            return true;
 
-            }
-        }
+        if (winHandler != null && winHandler.onGenericMotionEvent(event))
+            return true;
 
-        if (touchpadView != null) {
-            handledByTouchpadView = touchpadView.onExternalMouseEvent(event);
-            if (handledByTouchpadView) {
+        if (touchpadView != null && touchpadView.onExternalMouseEvent(event))
+            return true;
 
-            }
-        }
-
-        boolean handledBySuper = super.dispatchGenericMotionEvent(event);
-        if (!handledBySuper) {
-
-        }
-
-        return handledByWinHandler || handledByTouchpadView || handledBySuper;
+        return super.dispatchGenericMotionEvent(event);
     }
 
     private static final int RECAPTURE_DELAY_MS = 10000;
@@ -4563,7 +4613,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         try {
             View decor = getWindow().getDecorView();
             decor.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
-            if (xServerView != null) xServerView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+            decor.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
+            if (xServerView != null) {
+                xServerView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK);
+                xServerView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
+            }
         } catch (Throwable t) {
             Log.w("XServerDisplayActivity", "Unbuffered controller dispatch unavailable", t);
         }
@@ -5176,9 +5230,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     public void assignNativeTaskAffinity(int processId, String className, boolean wow64) {
-        if (taskAffinityMask == 0 || taskAffinityMaskWoW64 == 0)
-            return;
         int processAffinity = wow64 ? taskAffinityMaskWoW64 : taskAffinityMask;
+        if (processAffinity == 0)
+            return;
 
         if (processId > 0) {
             winHandler.setProcessAffinity(processId, processAffinity);

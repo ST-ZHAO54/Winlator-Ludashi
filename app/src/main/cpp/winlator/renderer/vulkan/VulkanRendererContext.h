@@ -70,6 +70,8 @@ struct VkTable {
     PFN_vkDestroyPipelineLayout DestroyPipelineLayout;
     PFN_vkCreateShaderModule CreateShaderModule;
     PFN_vkDestroyShaderModule DestroyShaderModule;
+    PFN_vkCreatePipelineCache CreatePipelineCache;
+    PFN_vkDestroyPipelineCache DestroyPipelineCache;
     PFN_vkCreateGraphicsPipelines CreateGraphicsPipelines;
     PFN_vkDestroyPipeline DestroyPipeline;
     PFN_vkCreateCommandPool CreateCommandPool;
@@ -435,6 +437,7 @@ public:
     VkRenderPass          frameGenRenderPass = VK_NULL_HANDLE;
     VkDescriptorSetLayout dsLayout    = VK_NULL_HANDLE;
     VkPipelineLayout      pipeLayout  = VK_NULL_HANDLE;
+    VkPipelineCache       pipelineCache = VK_NULL_HANDLE;
 
     VkPipeline            pipeline        = VK_NULL_HANDLE;
     VkPipeline opaquePipeline = VK_NULL_HANDLE;

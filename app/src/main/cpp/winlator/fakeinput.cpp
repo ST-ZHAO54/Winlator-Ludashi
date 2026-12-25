@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -16,6 +17,7 @@
 #include <linux/input.h>
 #include <linux/joystick.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -132,7 +134,8 @@ static_assert(sizeof(struct input_event) == BANNERIN_EVENT_SIZE,
 // One open pad fd. The fd itself belongs to bannerin (a real kernel fd whose readiness bannerin
 // keeps current), so poll/select/epoll on it need no help from this library.
 struct FakeController {
-  char *event = nullptr;
+  char event[32];
+  dev_t rdev = 0;
   int slot = -1;
   bannerin_handle handle = 0;
 };
@@ -141,7 +144,64 @@ struct FakeController {
 static const uint16_t kPadButtonCodes[BANNERIN_BUTTONS] = BANNERIN_BUTTON_CODES;
 static const uint16_t kPadAxisCodes[BANNERIN_AXES] = BANNERIN_AXIS_CODES;
 
+static pthread_mutex_t controller_map_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t controller_atfork_once = PTHREAD_ONCE_INIT;
 static std::unordered_map<int, FakeController> controller_map;
+static std::atomic<uint64_t> fake_fd_bits[16];
+static std::atomic<int> fake_high_fds{0};
+
+static void controller_lock_prepare(void) {
+  pthread_mutex_lock(&controller_map_lock);
+}
+static void controller_lock_parent(void) {
+  pthread_mutex_unlock(&controller_map_lock);
+}
+static void controller_lock_child(void) {
+  pthread_mutex_unlock(&controller_map_lock);
+}
+static void register_controller_atfork(void) {
+  pthread_atfork(controller_lock_prepare, controller_lock_parent,
+                 controller_lock_child);
+}
+static void ensure_controller_atfork(void) {
+  pthread_once(&controller_atfork_once, register_controller_atfork);
+}
+static inline bool maybe_fake_fd(int fd) {
+  if (fd < 0)
+    return false;
+  if (fd < 1024)
+    return (fake_fd_bits[fd >> 6].load(std::memory_order_acquire) &
+            (1ULL << (fd & 63))) != 0;
+  return fake_high_fds.load(std::memory_order_acquire) > 0;
+}
+static void mark_fake_fd(int fd) {
+  if (fd < 0)
+    return;
+  if (fd < 1024)
+    fake_fd_bits[fd >> 6].fetch_or(1ULL << (fd & 63), std::memory_order_release);
+  else
+    fake_high_fds.fetch_add(1, std::memory_order_release);
+}
+static void unmark_fake_fd(int fd) {
+  if (fd < 0)
+    return;
+  if (fd < 1024)
+    fake_fd_bits[fd >> 6].fetch_and(~(1ULL << (fd & 63)),
+                                    std::memory_order_release);
+  else
+    fake_high_fds.fetch_sub(1, std::memory_order_release);
+}
+static bool lookup_fake_controller(int fd, FakeController *out) {
+  if (!maybe_fake_fd(fd))
+    return false;
+  pthread_mutex_lock(&controller_map_lock);
+  auto it = controller_map.find(fd);
+  bool found = it != controller_map.end();
+  if (found && out)
+    *out = it->second;
+  pthread_mutex_unlock(&controller_map_lock);
+  return found;
+}
 static const char *hook_dir = nullptr;
 static const char *udev_data_dir = nullptr;
 
@@ -485,6 +545,7 @@ get_fake_input_rdev(const char *event) {
 // read is the slot's full current state.
 __attribute__((visibility("hidden"))) static int
 attach_fake_input(const char *event, int flags) {
+  ensure_controller_atfork();
   int slot = get_event_number(event);
   bannerin_handle handle = 0;
   int fd = bannerin_attach(slot, flags, &handle);
@@ -495,22 +556,31 @@ attach_fake_input(const char *event, int flags) {
     return -1;
   }
 
+  FakeController controller = {};
+  snprintf(controller.event, sizeof(controller.event), "%s",
+           event ? event : "event0");
+  controller.rdev = get_fake_input_rdev(controller.event);
+  controller.slot = slot;
+  controller.handle = handle;
+
+  bool replaced = false;
+  pthread_mutex_lock(&controller_map_lock);
   auto stale = controller_map.find(fd);
   if (stale != controller_map.end()) {
     // The fd number was closed behind this library's back and has been reused. That handle can
     // no longer be detached (it would close the new fd), so only the table entry is replaced.
-    Logger::log("Replacing stale controller entry for fd %d\n", fd);
-    free(stale->second.event);
     controller_map.erase(stale);
+    unmark_fake_fd(fd);
+    replaced = true;
   }
-
-  FakeController controller = {};
-  controller.event = strdup(event);
-  controller.slot = slot;
-  controller.handle = handle;
   controller_map[fd] = controller;
+  mark_fake_fd(fd);
+  pthread_mutex_unlock(&controller_map_lock);
 
-  Logger::log("Adding controller, fd %d event %s slot %d\n", fd, event, slot);
+  if (replaced)
+    Logger::log("Replacing stale controller entry for fd %d\n", fd);
+  Logger::log("Adding controller, fd %d event %s slot %d\n", fd,
+              controller.event, slot);
   return fd;
 }
 
@@ -527,8 +597,8 @@ copy_slot_ioctl_string(fakeinput_ioctl_request_t op, void *argp,
 // The handle behind a fake fd, or 0 for any other fd.
 __attribute__((visibility("hidden"))) static bannerin_handle
 fake_handle(int fd) {
-  auto controller = controller_map.find(fd);
-  return controller == controller_map.end() ? 0 : controller->second.handle;
+  FakeController controller = {};
+  return lookup_fake_controller(fd, &controller) ? controller.handle : 0;
 }
 
 // write/writev on an unplugged pad fail with ENODEV, as evdev does.
@@ -716,10 +786,10 @@ EXPORT int fstat(int fd, struct stat *buf) {
 
   int ret = my_fstat(fd, buf);
 
-  auto controller = controller_map.find(fd);
-  if (ret == 0 && controller != controller_map.end()) {
+  FakeController controller = {};
+  if (ret == 0 && lookup_fake_controller(fd, &controller)) {
     buf->st_mode = (buf->st_mode & ~S_IFMT) | S_IFCHR;
-    buf->st_rdev = get_fake_input_rdev(controller->second.event);
+    buf->st_rdev = controller.rdev;
   }
 
   return ret;
@@ -837,27 +907,36 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
   argp = va_arg(va, void *);
   va_end(va);
 
-  auto controller = controller_map.find(fd);
-  if (controller == controller_map.end()) {
+  FakeController controller = {};
+  if (!lookup_fake_controller(fd, &controller)) {
     return syscall(SYS_ioctl, fd, op, argp);
   }
 
   int type = (op >> 8 & 0xFF);
   int number = (op >> 0 & 0xFF);
-  const char *event = controller->second.event ? controller->second.event : "event0";
-  int event_number = controller->second.slot;
+  const char *event = controller.event[0] ? controller.event : "event0";
+  int event_number = controller.slot;
+  bannerin_handle handle = controller.handle;
 
   if (type == 0x45 && number == 0x1) {
     Logger::log("Hooking ioctl EVIOCGVERSION for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     int version = 65536;
     memcpy(argp, (void *)&version, sizeof(int));
     return 0;
   } else if (type == 0x45 && number == 0x2) {
     Logger::log("Hooking ioctl EVIOCGID for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     struct input_id id;
     memset(&id, 0, sizeof(id));
     struct bannerin_identity live;
-    if (live_pad_identity(controller->second.handle, &live)) {
+    if (live_pad_identity(handle, &live)) {
       id.bustype = live.bustype;
       id.vendor = live.vendor;
       id.product = live.product;
@@ -876,7 +955,7 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
   } else if (type == 0x45 && number == 0x6) {
     Logger::log("Hooking ioctl EVIOCGNAME for event %s\n", event);
     struct bannerin_identity live;
-    if (live_pad_identity(controller->second.handle, &live)) {
+    if (live_pad_identity(handle, &live)) {
       copy_live_name(op, argp, live);
       return 0;
     }
@@ -901,7 +980,7 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
     // The buttons held right now (an unplugged pad reads as none held).
     unsigned char bitmask[(KEY_MAX + 8) / 8] = {0};
     struct bannerin_state state;
-    if (bannerin_current_state(controller->second.handle, &state) == 0) {
+    if (bannerin_current_state(handle, &state) == 0) {
       for (int i = 0; i < BANNERIN_BUTTONS; i++)
         if (state.buttons[i])
           bitmask[kPadButtonCodes[i] / 8] |= 1u << (kPadButtonCodes[i] % 8);
@@ -919,7 +998,7 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
     // EV_FF while the pad has any effect type: SDL's haptic layer, and through it winebus's
     // DirectInput force feedback, looks for it.
     unsigned char ff[(FF_MAX + 8) / 8];
-    if (ff_bits(controller->second.handle, ff))
+    if (ff_bits(handle, ff))
       bitmask[EV_FF / 8] |= (1 << (EV_FF % 8));
     return copy_bits_reply(op, argp, bitmask, sizeof(bitmask));
   } else if (type == 0x45 && number == 0x21) {
@@ -950,23 +1029,31 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
   } else if (type == 0x45 && number == 0x35) {
     Logger::log("Hooking ioctl EVIOCGBIT(EV_FF, len) for event %s\n", event);
     unsigned char bitmask[(FF_MAX + 8) / 8];
-    ff_bits(controller->second.handle, bitmask);
+    ff_bits(handle, bitmask);
     return copy_bits_reply(op, argp, bitmask, sizeof(bitmask));
   } else if (type == 0x45 && number == 0x80) {
-    return upload_ff_effect(controller->second.handle, op, argp);
+    return upload_ff_effect(handle, op, argp);
   } else if (type == 0x45 && number == 0x81) {
-    int error = bannerin_ff_erase(controller->second.handle, static_cast<int>((intptr_t)argp));
+    int error = bannerin_ff_erase(handle, static_cast<int>((intptr_t)argp));
     if (error < 0) {
       errno = -error;
       return -1;
     }
     return 0;
   } else if (type == 0x45 && number == 0x84) {
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     int max_effects = BANNERIN_FF_MAX_EFFECTS;
     memcpy(argp, &max_effects, sizeof(int));
     return 0;
   } else if (type == 0x45 && number >= 0x40 && number <= 0x51) {
     Logger::log("Hooking ioctl EVIOCGABS(ABS) for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     struct input_absinfo abs_info;
     memset(&abs_info, 0, sizeof(abs_info));
     if (number >= 0x40 && number <= 0x44) {
@@ -984,7 +1071,7 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
     }
     // The axis's current value (neutral for an unplugged pad).
     struct bannerin_state state;
-    if (bannerin_current_state(controller->second.handle, &state) == 0) {
+    if (bannerin_current_state(handle, &state) == 0) {
       for (int i = 0; i < BANNERIN_AXES; i++)
         if (kPadAxisCodes[i] == number - 0x40)
           abs_info.value = state.axes[i];
@@ -996,23 +1083,35 @@ EXPORT int ioctl(int fd, fakeinput_ioctl_request_t op, ...) {
     return 0;
   } else if (type == 0x6A && number == 0x1) {
     Logger::log("Hooking ioctl JSIOCGVERSION for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     int version = JS_VERSION;
     memcpy(argp, (void *)&version, sizeof(version));
     return 0;
   } else if (type == 0x6A && number == 0x11) {
     Logger::log("Hooking ioctl JSIOCGAXES for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     uint8_t axes = GAMEPAD_AXIS_COUNT;
     memcpy(argp, (void *)&axes, sizeof(axes));
     return 0;
   } else if (type == 0x6A && number == 0x12) {
     Logger::log("Hooking ioctl JSIOCGBUTTONS for event %s\n", event);
+    if (!argp) {
+      errno = EFAULT;
+      return -1;
+    }
     uint8_t buttons = GAMEPAD_BUTTON_COUNT;
     memcpy(argp, (void *)&buttons, sizeof(buttons));
     return 0;
   } else if (type == 0x6A && number == 0x13) {
     Logger::log("Hooking ioctl JSIOCGNAME(len) for event %s\n", event);
     struct bannerin_identity live;
-    if (live_pad_identity(controller->second.handle, &live)) {
+    if (live_pad_identity(handle, &live)) {
       copy_live_name(op, argp, live);
       return 0;
     }
@@ -1031,16 +1130,25 @@ EXPORT int close(int fd) {
   if (!my_close)
     *(void **)&my_close = dlsym(RTLD_NEXT, "close");
 
-  auto controller = controller_map.find(fd);
-  if (controller != controller_map.end()) {
-    Logger::log("Removing controller, fd %d event %s\n", controller->first,
-                controller->second.event ? controller->second.event : "(unknown)");
-    bannerin_handle handle = controller->second.handle;
-    free(controller->second.event);
-    controller_map.erase(controller);
-    // bannerin owns the fd: detaching releases the handle and closes it.
-    if (bannerin_detach(handle) == 0)
-      return 0;
+  if (maybe_fake_fd(fd)) {
+    FakeController removed = {};
+    bool found = false;
+    pthread_mutex_lock(&controller_map_lock);
+    auto controller = controller_map.find(fd);
+    if (controller != controller_map.end()) {
+      removed = controller->second;
+      controller_map.erase(controller);
+      unmark_fake_fd(fd);
+      found = true;
+    }
+    pthread_mutex_unlock(&controller_map_lock);
+    if (found) {
+      Logger::log("Removing controller, fd %d event %s\n", fd,
+                  removed.event[0] ? removed.event : "(unknown)");
+      // bannerin owns the fd: detaching releases the handle and closes it.
+      if (bannerin_detach(removed.handle) == 0)
+        return 0;
+    }
   }
 
   return my_close(fd);
@@ -1072,26 +1180,26 @@ EXPORT ssize_t write(int fd, const void *buf, size_t count) {
   if (!my_write)
     *(void **)&my_write = dlsym(RTLD_NEXT, "write");
 
-  auto controller = controller_map.find(fd);
-  if (controller != controller_map.end()) {
-    if (fake_fd_write_fails(controller->second.handle))
+  FakeController controller = {};
+  if (lookup_fake_controller(fd, &controller)) {
+    if (fake_fd_write_fails(controller.handle))
       return -1;
 
-    write_ff_events(controller->second.handle, buf, count);
+    write_ff_events(controller.handle, buf, count);
     return static_cast<ssize_t>(count);
   }
   return my_write(fd, buf, count);
 }
 
 EXPORT ssize_t writev(int fd, const struct iovec *iov, int iovcnt) {
-  auto controller = controller_map.find(fd);
-  if (controller != controller_map.end()) {
-    if (fake_fd_write_fails(controller->second.handle))
+  FakeController controller = {};
+  if (lookup_fake_controller(fd, &controller)) {
+    if (fake_fd_write_fails(controller.handle))
       return -1;
 
     ssize_t total = 0;
     for (int i = 0; i < iovcnt; i++) {
-      write_ff_events(controller->second.handle, iov[i].iov_base, iov[i].iov_len);
+      write_ff_events(controller.handle, iov[i].iov_base, iov[i].iov_len);
       total += static_cast<ssize_t>(iov[i].iov_len);
     }
     return total;

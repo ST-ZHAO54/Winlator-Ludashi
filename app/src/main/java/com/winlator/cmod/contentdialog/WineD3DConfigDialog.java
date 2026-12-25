@@ -100,13 +100,18 @@ public class WineD3DConfigDialog extends ContentDialog {
     }
 
     public static String getDeviceIdFromGPUName(Context context, String gpuName) {
+        if (gpuName == null || gpuName.isEmpty()) return "";
         String gpuNameList = FileUtils.readString(context, "gpu_cards.json");
         String deviceId = "";
         try {
             JSONArray jsonArray = new JSONArray(gpuNameList);
             for (int i = 0; i < jsonArray.length(); i++) {
                 JSONObject jobj = jsonArray.getJSONObject(i);
-                if (jobj.getString("name").contains(gpuName)) {
+                String name = jobj.getString("name");
+                if (name.equalsIgnoreCase(gpuName)) {
+                    return jobj.getString("deviceID");
+                }
+                if (name.contains(gpuName)) {
                     deviceId = jobj.getString("deviceID");
                 }
             }
@@ -118,13 +123,18 @@ public class WineD3DConfigDialog extends ContentDialog {
     }
 
     public static String getVendorIdFromGPUName(Context context, String gpuName) {
+        if (gpuName == null || gpuName.isEmpty()) return "";
         String gpuNameList = FileUtils.readString(context, "gpu_cards.json");
         String vendorId = "";
         try {
             JSONArray jsonArray = new JSONArray(gpuNameList);
             for (int i = 0; i < jsonArray.length(); i++) {
                 JSONObject jobj = jsonArray.getJSONObject(i);
-                if (jobj.getString("name").contains(gpuName)) {
+                String name = jobj.getString("name");
+                if (name.equalsIgnoreCase(gpuName)) {
+                    return jobj.getString("vendorID");
+                }
+                if (name.contains(gpuName)) {
                     vendorId = jobj.getString("vendorID");
                 }
             }
@@ -136,8 +146,9 @@ public class WineD3DConfigDialog extends ContentDialog {
     }
 
     public static void setEnvVars(Context context, KeyValueSet config, EnvVars vars) {
-        String deviceID = getDeviceIdFromGPUName(context, config.get("gpuName"));
-        String vendorID = getVendorIdFromGPUName(context, config.get("vendorID"));
+        String gpuName = config.get("gpuName");
+        String deviceID = getDeviceIdFromGPUName(context, gpuName);
+        String vendorID = getVendorIdFromGPUName(context, gpuName);
         String wined3dConfig = "csmt=0x" + config.get("csmt") + ",strict_shader_math=0x" + config.get("strict_shader_math") + ",OffscreenRenderingMode=" + config.get("OffscreenRenderingMode") + ",VideoMemorySize=" + config.get("videoMemorySize") + ",VideoPciDeviceID=" + deviceID + ",VideoPciVendorID=" + vendorID + ",renderer=" + config.get("renderer");
         vars.put("WINE_D3D_CONFIG", wined3dConfig);
     }

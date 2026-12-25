@@ -56,7 +56,7 @@
 
         <meta-data android:name="com.winlator.cmod.ACTIONS_BUILD" android:value="${ludashiActionsBuild}" />
 
-        <activity android:name=".storage.StorageActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" />
+        <activity android:name=".storage.StorageActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity android:name=".stores.StoreActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" />
         <activity android:name=".stores.StoreSettingsScreen" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" />
         <activity android:name=".stores.StoreLoginActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" />

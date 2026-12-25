@@ -261,28 +261,53 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                         Text(uiStr(R.string.ui_back_up_now))
                     }
 
+                    var confirmRestore by remember { mutableStateOf(false) }
+
                     OutlinedButton(
                         onClick = {
-                            if (!busy) {
-                                busy = true
-                                message = uiStr(R.string.ui_restoring_latest_backup)
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        GameSaveManager.restoreLatest(shortcut)
-                                    }
-                                    message = if (result.ok) {
-                                        "Restored ${result.fileCount} files."
-                                    } else {
-                                        uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
-                                    }
-                                    busy = false
-                                }
+                            if (!busy && latest != null) {
+                                confirmRestore = true
                             }
                         },
                         modifier = Modifier.weight(1f),
                         enabled = !busy && latest != null
                     ) {
                         Text(uiStr(R.string.ui_restore))
+                    }
+
+                    if (confirmRestore) {
+                        AlertDialog(
+                            onDismissRequest = { confirmRestore = false },
+                            title = { Text(uiStr(R.string.ui_restore)) },
+                            text = { Text("Restore the latest backup? Current save files will be overwritten (a safety copy pre-restore.zip.bak is saved automatically).") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmRestore = false
+                                    if (!busy) {
+                                        busy = true
+                                        message = uiStr(R.string.ui_restoring_latest_backup)
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                GameSaveManager.restoreLatest(shortcut)
+                                            }
+                                            message = if (result.ok) {
+                                                "Restored ${result.fileCount} files."
+                                            } else {
+                                                uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
+                                            }
+                                            busy = false
+                                        }
+                                    }
+                                }) {
+                                    Text(uiStr(R.string.ui_restore))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmRestore = false }) {
+                                    Text(uiStr(R.string.ui_cancel))
+                                }
+                            }
+                        )
                     }
                 }
 

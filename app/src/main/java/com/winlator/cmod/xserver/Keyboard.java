@@ -93,6 +93,8 @@ public class Keyboard {
         }
     }
 
+    private boolean physicalShiftLeftHeld = false;
+
     public boolean onKeyEvent(KeyEvent event) {
         if (ExternalController.isControllerKeyEvent(event)) return false;
 
@@ -112,13 +114,24 @@ public class Keyboard {
             XKeycode xKeycode = keycodeMap[keyCode];
             if (xKeycode == null) return false;
 
+            boolean forceShiftSymbol = keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
             if (action == KeyEvent.ACTION_DOWN) {
-                boolean shiftPressed = event.isShiftPressed() || keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
-                if (shiftPressed) xServer.injectKeyPress(XKeycode.KEY_SHIFT_L);
+                if (xKeycode == XKeycode.KEY_SHIFT_L) physicalShiftLeftHeld = true;
+                boolean syntheticShift = !physicalShiftLeftHeld
+                        && xKeycode != XKeycode.KEY_SHIFT_L
+                        && xKeycode != XKeycode.KEY_SHIFT_R
+                        && (event.isShiftPressed() || forceShiftSymbol);
+                if (syntheticShift) xServer.injectKeyPress(XKeycode.KEY_SHIFT_L);
                 xServer.injectKeyPress(xKeycode, xKeycode != XKeycode.KEY_ENTER ? event.getUnicodeChar() : 0);
             } else if (action == KeyEvent.ACTION_UP) {
-                xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);
+                if (xKeycode == XKeycode.KEY_SHIFT_L) physicalShiftLeftHeld = false;
                 xServer.injectKeyRelease(xKeycode);
+                if (!physicalShiftLeftHeld
+                        && xKeycode != XKeycode.KEY_SHIFT_L
+                        && xKeycode != XKeycode.KEY_SHIFT_R
+                        && (forceShiftSymbol || event.isShiftPressed())) {
+                    xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);
+                }
             }
         }
         return true;

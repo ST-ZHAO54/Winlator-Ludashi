@@ -7,6 +7,7 @@ import android.os.Environment;
 import com.winlator.cmod.box64.Box64Preset;
 import com.winlator.cmod.contentdialog.DXVKConfigDialog;
 import com.winlator.cmod.contentdialog.WineD3DConfigDialog;
+import com.winlator.cmod.core.CPUStatus;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.KeyValueSet;
@@ -29,7 +30,7 @@ public class Container {
         THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT
     }
     public static final String DEFAULT_DISPLAY_DRIVER = "egl";
-    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 FD_MESA_DEBUG=hiprio,sysmem TU_DEBUG=noconform,sysmem VKD3D_SHADER_MODEL=6_6";
+    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=2G mesa_glthread=true WINEESYNC=1 FD_MESA_DEBUG=hiprio,sysmem TU_DEBUG=noconform VKD3D_SHADER_MODEL=6_6";
     public static final String DEFAULT_SCREEN_SIZE = "1280x720";
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
     public static final String DEFAULT_AUDIO_DRIVER = "alsa-oboe";
@@ -490,13 +491,13 @@ public class Container {
                 v == null || v.equals(com.winlator.cmod.core.ControllerIdentity.GENERIC) ? null : v);
     }
 
-    // Direct XInput (core.BannerinXInput): the BANNERIN-XInput DLLs in this prefix. Default off.
+    // Direct XInput (core.BannerinXInput): the BANNERIN-XInput DLLs in this prefix. Default on.
     public boolean isBannerinXInput() {
-        return "1".equals(getExtra("bannerinXInput", "0"));
+        return "1".equals(getExtra("bannerinXInput", "1"));
     }
 
     public void setBannerinXInput(boolean on) {
-        putExtra("bannerinXInput", on ? "1" : null);
+        putExtra("bannerinXInput", on ? "1" : "0");
     }
 
     // "Allow in-game switching" of the XInput source: our DLLs go into the prefix either way, beside
@@ -1092,7 +1093,24 @@ public class Container {
     public static String getFallbackCPUListWoW64() {
         String cpuList = "";
         int numProcessors = Runtime.getRuntime().availableProcessors();
-        for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
+        int minFreq = Integer.MAX_VALUE;
+        int maxFreq = 0;
+        int[] freqs = new int[numProcessors];
+        for (int i = 0; i < numProcessors; i++) {
+            int freq = CPUStatus.getMaxClockSpeed(i);
+            freqs[i] = freq;
+            if (freq > 0) {
+                if (freq < minFreq) minFreq = freq;
+                if (freq > maxFreq) maxFreq = freq;
+            }
+        }
+        if (minFreq < Integer.MAX_VALUE && maxFreq > minFreq) {
+            for (int i = 0; i < numProcessors; i++) {
+                if (freqs[i] > minFreq) cpuList += (!cpuList.isEmpty() ? "," : "") + i;
+            }
+        } else {
+            for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "") + i;
+        }
         return cpuList;
     }
 

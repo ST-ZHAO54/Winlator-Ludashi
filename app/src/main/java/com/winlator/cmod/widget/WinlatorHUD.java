@@ -185,6 +185,7 @@ public class WinlatorHUD extends View {
     private float snapFps = 0;
     private String generatedFpsText = "";
     private final Paint pGenerated = new Paint(TEXT_FLAGS);
+    private final Paint pMeasure = new Paint(TEXT_FLAGS);
     private VulkanRendererControls frameGenerationSource = null;
     private long lastGeneratedFrames = 0;
     private boolean generatedCounterPrimed = false;
@@ -213,6 +214,7 @@ public class WinlatorHUD extends View {
     private long lastBatteryRegisterNs = 0;
 
     private String[] gpuPaths = new String[0];
+    private boolean gpuPathsDetected = false;
     private boolean gpuUnavailable;
     private int gpuConsecutiveFailures;
     private Long lastMaliGpuInfoMs;
@@ -244,7 +246,6 @@ public class WinlatorHUD extends View {
         CORNER = 5f * density;
 
         initPaints(density);
-        detectGpuPathsOnce();
         detectGpuNameOnce();
         loadPrefs();
         refreshBackendRenderer(false);
@@ -256,6 +257,8 @@ public class WinlatorHUD extends View {
         pBg.setStyle(Paint.Style.FILL);
 
         pVal.setTextSize(TS); pVal.setTypeface(mono); pVal.setColor(C_WHITE);
+        pMeasure.setTextSize(TS); pMeasure.setTypeface(mono);
+        pGenerated.setTextSize(TS); pGenerated.setTypeface(mono); pGenerated.setColor(Color.rgb(176, 255, 176));
         pGpuName.setTextSize(TS); pGpuName.setTypeface(mono); pGpuName.setColor(C_GPU_NAME);
         pGpuUsage.setTextSize(TS); pGpuUsage.setTypeface(mono); pGpuUsage.setColor(C_GPU_USAGE);
         pCpu.setTextSize(TS); pCpu.setTypeface(mono); pCpu.setColor(C_CPU);
@@ -454,6 +457,10 @@ public class WinlatorHUD extends View {
     }
 
     private void readGpu() {
+        if (!gpuPathsDetected) {
+            gpuPathsDetected = true;
+            detectGpuPathsOnce();
+        }
         int value = -1;
         boolean fromSysfs = false;
         if (!gpuUnavailable) {
@@ -475,14 +482,14 @@ public class WinlatorHUD extends View {
             if (value != snapGpu) {
                 snapGpu = value;
                 strGpu = value + "%";
-                wDynGpu = pVal.measureText(strGpu);
+                wDynGpu = pMeasure.measureText(strGpu);
             }
             return;
         }
 
         snapGpu = -1;
         strGpu = "N/A";
-        wDynGpu = pVal.measureText(strGpu);
+        wDynGpu = pMeasure.measureText(strGpu);
     }
 
     private int readGpuSample(String path) {
@@ -576,8 +583,8 @@ public class WinlatorHUD extends View {
         snapCpuTemp = temp;
         strCpuUsage = usage >= 0 ? usage + "%" : "N/A";
         strCpuTemp = temp > 0 ? temp + "°C" : "N/A";
-        wDynCpuUsage = pVal.measureText(strCpuUsage);
-        wDynCpuTemp = pVal.measureText(strCpuTemp);
+        wDynCpuUsage = pMeasure.measureText(strCpuUsage);
+        wDynCpuTemp = pMeasure.measureText(strCpuTemp);
     }
 
     private void readRam() {
@@ -599,13 +606,13 @@ public class WinlatorHUD extends View {
             if (value != snapRam) {
                 snapRam = value;
                 strRam = value >= 0 ? value + "%" : "N/A";
-                wDynRam = pVal.measureText(strRam);
+                wDynRam = pMeasure.measureText(strRam);
             }
         } catch (Exception e) {
             if (snapRam != -1) {
                 snapRam = -1;
                 strRam = "N/A";
-                wDynRam = pVal.measureText(strRam);
+                wDynRam = pMeasure.measureText(strRam);
             }
         }
     }
@@ -637,7 +644,7 @@ public class WinlatorHUD extends View {
             if (tempC != snapTmp) {
                 snapTmp = tempC;
                 strTmp = tempC > 0 ? tempC + "°C" : "N/A";
-                wDynTmp = pVal.measureText(strTmp);
+                wDynTmp = pMeasure.measureText(strTmp);
             }
 
             snapPct = batt.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -674,7 +681,7 @@ public class WinlatorHUD extends View {
                 snapMw = mw;
                 strPwr = mw > 0
                         ? String.format(Locale.US, "%.1fW", mw / 1000f) : "N/A";
-                wDynPwr = pVal.measureText(strPwr);
+                wDynPwr = pMeasure.measureText(strPwr);
             }
         } catch (Exception e) {
             battFailed = true;
@@ -920,9 +927,9 @@ public class WinlatorHUD extends View {
 
     private void drawFps(Canvas canvas, float x, float y) {
         canvas.drawText(strFps, x, y, pVal);
-        pGenerated.set(pVal);
-        pGenerated.setColor(Color.rgb(176, 255, 176));
-        canvas.drawText(generatedFpsText, x + pVal.measureText(strFps), y, pGenerated);
+        if (!generatedFpsText.isEmpty()) {
+            canvas.drawText(generatedFpsText, x + pVal.measureText(strFps), y, pGenerated);
+        }
     }
 
     private float drawSep(Canvas canvas, float x, float baseline) {
@@ -1208,7 +1215,7 @@ public class WinlatorHUD extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
-        uiHandler.removeCallbacks(redrawRunnable);
+        uiHandler.removeCallbacksAndMessages(null);
         stopStatsThread();
         redrawScheduled = false;
     }

@@ -14,7 +14,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
 public abstract class ProcessHelper {
     public static final boolean PRINT_DEBUG = false;
@@ -23,6 +23,28 @@ public abstract class ProcessHelper {
     private static final byte SIGSTOP = 19;
     private static final byte SIGTERM = 15;
     private static final byte SIGKILL = 9;
+    private static boolean nativeLoaded = false;
+
+    static {
+        try {
+            System.loadLibrary("winlator");
+            nativeLoaded = true;
+        } catch (UnsatisfiedLinkError e) {
+            Log.w("ProcessHelper", "libwinlator unavailable; native affinity disabled", e);
+        }
+    }
+
+    private static native int nativeSetProcessAffinity(int pid, int mask);
+    private static native int nativeGetProcessAffinity(int pid);
+
+    public static void setProcessAffinity(int pid, int mask) {
+        if (!nativeLoaded || pid <= 0 || mask == 0) return;
+        try {
+            nativeSetProcessAffinity(pid, mask);
+        } catch (Throwable t) {
+            Log.w("ProcessHelper", "Failed to set process affinity for pid " + pid, t);
+        }
+    }
 
     public static void suspendProcess(int pid) {
         Process.sendSignal(pid, SIGSTOP);
@@ -83,9 +105,6 @@ public abstract class ProcessHelper {
     public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback) {
         Log.d("ProcessHelper", "cmd: " + command);
 
-        // Store env vars for future use
-        EnvironmentManager.setEnvVars(envp);
-
         int pid = -1;
         try {
             Log.d("ProcessHelper", "Splitting command: " + command);
@@ -94,8 +113,19 @@ public abstract class ProcessHelper {
             Log.d("ProcessHelper", "Starting process...");
             ProcessBuilder pb = new ProcessBuilder(splitCommand);
             pb.directory(workingDir);
-            pb.environment().putAll(EnvironmentManager.getEnvVars());
-            if (debugCallbacks.isEmpty()) {
+            if (envp != null) {
+                Map<String, String> env = pb.environment();
+                for (String entry : envp) {
+                    if (entry == null) continue;
+                    int eq = entry.indexOf('=');
+                    if (eq > 0) env.put(entry.substring(0, eq), entry.substring(eq + 1));
+                }
+            }
+            boolean hasDebugCallbacks;
+            synchronized (debugCallbacks) {
+                hasDebugCallbacks = !debugCallbacks.isEmpty();
+            }
+            if (!hasDebugCallbacks) {
                 File null_file = new File("/dev/null");
                 pb.redirectError(null_file);
                 pb.redirectOutput(null_file);
@@ -110,7 +140,7 @@ public abstract class ProcessHelper {
             pidField.setAccessible(false);
             Log.d("ProcessHelper", "Process started with pid: " + pid);
 
-            if (!debugCallbacks.isEmpty()) {
+            if (hasDebugCallbacks) {
                 createDebugThread(process.getInputStream());
                 createDebugThread(process.getErrorStream());
             }
@@ -125,7 +155,7 @@ public abstract class ProcessHelper {
     }
 
     private static void createDebugThread(final InputStream inputStream) {
-        Executors.newSingleThreadExecutor().execute(() -> {
+        Thread thread = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -140,22 +170,23 @@ public abstract class ProcessHelper {
             catch (IOException e) {
                 Log.e("ProcessHelper", "Error in debug thread", e);
             }
-        });
+        }, "ProcessHelper-debug");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private static void createWaitForThread(java.lang.Process process, final Callback<Integer> terminationCallback) {
-        Executors.newSingleThreadExecutor().execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    int status = process.waitFor();
-                    terminationCallback.call(status);
-                }
-                catch (InterruptedException e) {
-                    Log.e("ProcessHelper", "Error waiting for process termination", e);
-                }
+        Thread thread = new Thread(() -> {
+            try {
+                int status = process.waitFor();
+                terminationCallback.call(status);
             }
-        });
+            catch (InterruptedException e) {
+                Log.e("ProcessHelper", "Error waiting for process termination", e);
+            }
+        }, "ProcessHelper-wait");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     public static void removeAllDebugCallbacks() {
@@ -232,7 +263,7 @@ public abstract class ProcessHelper {
         int affinityMask = 0;
         for (String value : values) {
             byte index = Byte.parseByte(value);
-            affinityMask |= (int)Math.pow(2, index);
+            if (index >= 0 && index < 32) affinityMask |= (1 << index);
         }
         return Integer.toHexString(affinityMask);
     }
@@ -243,22 +274,24 @@ public abstract class ProcessHelper {
         int affinityMask = 0;
         for (String value : values) {
             byte index = Byte.parseByte(value);
-            affinityMask |= (int)Math.pow(2, index);
+            if (index >= 0 && index < 32) affinityMask |= (1 << index);
         }
         return affinityMask;
     }
 
     public static int getAffinityMask(boolean[] cpuList) {
         int affinityMask = 0;
-        for (int i = 0; i < cpuList.length; i++) {
-            if (cpuList[i]) affinityMask |= (int)Math.pow(2, i);
+        for (int i = 0; i < cpuList.length && i < 32; i++) {
+            if (cpuList[i]) affinityMask |= (1 << i);
         }
         return affinityMask;
     }
 
     public static int getAffinityMask(int from, int to) {
         int affinityMask = 0;
-        for (int i = from; i < to; i++) affinityMask |= (int)Math.pow(2, i);
+        int start = Math.max(0, from);
+        int end = Math.min(32, to);
+        for (int i = start; i < end; i++) affinityMask |= (1 << i);
         return affinityMask;
     }
 
@@ -270,7 +303,7 @@ public abstract class ProcessHelper {
         List<String> filterList = Arrays.asList(filters);
         allPids = proc.list(new FilenameFilter(){
             public boolean accept(File proc, String filename){
-                return new File(proc, filename).isDirectory() && Character.isDigit(filename.charAt(0));
+                return !filename.isEmpty() && Character.isDigit(filename.charAt(0)) && new File(proc, filename).isDirectory();
             }
         });
         if (allPids == null) return filteredPids;

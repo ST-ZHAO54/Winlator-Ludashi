@@ -43,13 +43,7 @@ vec3 blurCross(vec2 uv, vec2 texel) {
           + texture(texSampler, uv + vec2( texel.x,  0.0   )).rgb) * 0.25;
 }
 
-vec3 adaptiveSharpen(vec2 uv, float amount) {
-    vec2 texel = 1.0 / max(vec2(pc.resW, pc.resH), vec2(1.0));
-    vec3 c = texture(texSampler, uv).rgb;
-    vec3 n = texture(texSampler, uv + vec2(0.0, -texel.y)).rgb;
-    vec3 s = texture(texSampler, uv + vec2(0.0,  texel.y)).rgb;
-    vec3 w = texture(texSampler, uv + vec2(-texel.x, 0.0)).rgb;
-    vec3 e = texture(texSampler, uv + vec2( texel.x, 0.0)).rgb;
+vec3 adaptiveSharpenFromSamples(vec3 c, vec3 n, vec3 s, vec3 w, vec3 e, float amount) {
     vec3 localMin = min(c, min(min(n, s), min(w, e)));
     vec3 localMax = max(c, max(max(n, s), max(w, e)));
     vec3 range = localMax - localMin;
@@ -59,14 +53,32 @@ vec3 adaptiveSharpen(vec2 uv, float amount) {
     return clamp(c + (c - blur) * amount * adaptive, 0.0, 1.0);
 }
 
-vec3 clarity(vec2 uv, float amount) {
+vec3 adaptiveSharpenWithCenter(vec2 uv, vec3 c, float amount) {
     vec2 texel = 1.0 / max(vec2(pc.resW, pc.resH), vec2(1.0));
+    vec3 n = texture(texSampler, uv + vec2(0.0, -texel.y)).rgb;
+    vec3 s = texture(texSampler, uv + vec2(0.0,  texel.y)).rgb;
+    vec3 w = texture(texSampler, uv + vec2(-texel.x, 0.0)).rgb;
+    vec3 e = texture(texSampler, uv + vec2( texel.x, 0.0)).rgb;
+    return adaptiveSharpenFromSamples(c, n, s, w, e, amount);
+}
+
+vec3 adaptiveSharpen(vec2 uv, float amount) {
     vec3 c = texture(texSampler, uv).rgb;
+    return adaptiveSharpenWithCenter(uv, c, amount);
+}
+
+vec3 clarityWithCenter(vec2 uv, vec3 c, float amount) {
+    vec2 texel = 1.0 / max(vec2(pc.resW, pc.resH), vec2(1.0));
     vec3 blur = blurCross(uv, texel * 1.5);
     float y = luma(c);
     float midtoneMask = 1.0 - abs(y * 2.0 - 1.0);
     float gain = amount * mix(0.45, 1.0, midtoneMask);
     return clamp(c + (c - blur) * gain, 0.0, 1.0);
+}
+
+vec3 clarity(vec2 uv, float amount) {
+    vec3 c = texture(texSampler, uv).rgb;
+    return clarityWithCenter(uv, c, amount);
 }
 
 float cubicWeight(float x) {
@@ -78,20 +90,40 @@ float cubicWeight(float x) {
 
 vec3 sampleCatmullRom(vec2 uv) {
     vec2 size = max(vec2(pc.resW, pc.resH), vec2(1.0));
+    vec2 invSize = 1.0 / size;
     vec2 p = uv * size - 0.5;
     vec2 base = floor(p);
     vec2 f = p - base;
-    vec3 sum = vec3(0.0);
-    float weightSum = 0.0;
-    for (int y = -1; y <= 2; y++) {
-        for (int x = -1; x <= 2; x++) {
-            float w = cubicWeight(float(x) - f.x) * cubicWeight(float(y) - f.y);
-            vec2 suv = (base + vec2(float(x), float(y)) + 0.5) / size;
-            sum += texture(texSampler, clamp(suv, vec2(0.0), vec2(1.0))).rgb * w;
-            weightSum += w;
-        }
+    float wx[4];
+    float wy[4];
+    float sumX = 0.0;
+    float sumY = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float d = float(i - 1);
+        float vx = cubicWeight(d - f.x);
+        float vy = cubicWeight(d - f.y);
+        wx[i] = vx;
+        wy[i] = vy;
+        sumX += vx;
+        sumY += vy;
     }
-    return clamp(sum / max(weightSum, 1e-5), 0.0, 1.0);
+    float invSumX = 1.0 / max(sumX, 1e-5);
+    float invSumY = 1.0 / max(sumY, 1e-5);
+    for (int i = 0; i < 4; i++) {
+        wx[i] *= invSumX;
+        wy[i] *= invSumY;
+    }
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < 4; y++) {
+        float sy = clamp((base.y + float(y - 1) + 0.5) * invSize.y, 0.0, 1.0);
+        vec3 row = vec3(0.0);
+        for (int x = 0; x < 4; x++) {
+            float sx = clamp((base.x + float(x - 1) + 0.5) * invSize.x, 0.0, 1.0);
+            row += texture(texSampler, vec2(sx, sy)).rgb * wx[x];
+        }
+        sum += row * wy[y];
+    }
+    return clamp(sum, 0.0, 1.0);
 }
 
 // Legacy post effects ---------------------------------------------------------
@@ -196,8 +228,8 @@ vec3 applyLevels(vec2 uv, float strength) {
 vec3 applyGameClarity(vec2 uv, float strength) {
     float s = clamp(strength, 0.0, 1.0);
     vec3 base = texture(texSampler, uv).rgb;
-    vec3 local = clarity(uv, mix(0.45, 1.15, s));
-    vec3 sharp = adaptiveSharpen(uv, mix(0.30, 0.95, s));
+    vec3 local = clarityWithCenter(uv, base, mix(0.45, 1.15, s));
+    vec3 sharp = adaptiveSharpenWithCenter(uv, base, mix(0.30, 0.95, s));
     vec3 c = mix(base, local, mix(0.58, 0.86, s));
     c = mix(c, sharp, mix(0.38, 0.68, s));
     c = adjustContrast(c, mix(1.035, 1.105, s));
@@ -237,7 +269,7 @@ vec3 applyCompetitiveProfile(vec2 uv, float strength) {
     vec3 base = texture(texSampler, uv).rgb;
     vec3 lifted = pow(max(base, vec3(0.0)), vec3(mix(0.94, 0.82, s)));
     lifted = mix(lifted, acesTonemap(lifted * 1.08), 0.25 + 0.20 * s);
-    vec3 sharp = adaptiveSharpen(uv, mix(0.38, 1.05, s));
+    vec3 sharp = adaptiveSharpenWithCenter(uv, base, mix(0.38, 1.05, s));
     vec3 c = mix(lifted, sharp, mix(0.42, 0.70, s));
     c = adjustSaturation(c, mix(1.03, 1.13, s));
     c = adjustContrast(c, mix(1.01, 1.06, s));
@@ -260,13 +292,13 @@ vec3 applyFilmicProfile(vec2 uv, float strength) {
 
 vec3 applyArcadeProfile(vec2 uv, float strength) {
     float s = clamp(strength, 0.0, 1.0);
-    vec3 c = texture(texSampler, uv).rgb;
-    c = pow(max(c, vec3(0.0)), vec3(mix(0.97, 0.88, s)));
+    vec3 base = texture(texSampler, uv).rgb;
+    vec3 c = pow(max(base, vec3(0.0)), vec3(mix(0.97, 0.88, s)));
     c = adjustContrast(c, mix(1.06, 1.18, s));
     c = adjustSaturation(c, mix(1.18, 1.42, s));
     c.r *= mix(1.01, 1.055, s);
     c.b *= mix(1.00, 0.965, s);
-    vec3 sharp = adaptiveSharpen(uv, mix(0.22, 0.65, s));
+    vec3 sharp = adaptiveSharpenWithCenter(uv, base, mix(0.22, 0.65, s));
     c = mix(c, sharp, mix(0.18, 0.42, s));
     return clamp(c, 0.0, 1.0);
 }
@@ -319,7 +351,7 @@ vec3 applyAnimeEdge(vec2 uv, float strength) {
     vec3 w = texture(texSampler, uv + vec2(-texel.x, 0.0)).rgb;
     vec3 e = texture(texSampler, uv + vec2(texel.x, 0.0)).rgb;
     float edge = clamp(abs(luma(n) - luma(ss)) + abs(luma(w) - luma(e)), 0.0, 1.0);
-    vec3 sharp = adaptiveSharpen(uv, mix(0.20, 0.72, s));
+    vec3 sharp = adaptiveSharpenFromSamples(c, n, ss, w, e, mix(0.20, 0.72, s));
     c = mix(c, sharp, 0.45 + 0.35 * s);
     c *= 1.0 - edge * mix(0.04, 0.18, s);
     c = adjustSaturation(c, mix(1.02, 1.16, s));

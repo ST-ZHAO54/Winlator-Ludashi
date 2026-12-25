@@ -44,23 +44,43 @@ vec4 loadSource(ivec2 p) {
 void main() {
     vec2 srcSize = max(vec2(pc.srcW, pc.srcH), vec2(1.0));
     vec2 srcPos = fragTexCoord * srcSize - vec2(0.5);
-    ivec2 base = ivec2(floor(srcPos));
-    vec2 fracPart = srcPos - floor(srcPos);
+    vec2 floored = floor(srcPos);
+    ivec2 base = ivec2(floored);
+    vec2 fracPart = srcPos - floored;
+    ivec2 maxCoord = textureSize(texSampler, 0) - ivec2(1);
 
-    vec4 accum = vec4(0.0);
-    float totalWeight = 0.0;
-
-    for (int y = -1; y <= 2; ++y) {
-        float wy = lanczos2(float(y) - fracPart.y);
-        for (int x = -1; x <= 2; ++x) {
-            float wx = lanczos2(float(x) - fracPart.x);
-            float w = wx * wy;
-            accum += loadSource(base + ivec2(x, y)) * w;
-            totalWeight += w;
-        }
+    float wx[4];
+    float wy[4];
+    float sumX = 0.0;
+    float sumY = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        float d = float(i - 1);
+        float vx = lanczos2(d - fracPart.x);
+        float vy = lanczos2(d - fracPart.y);
+        wx[i] = vx;
+        wy[i] = vy;
+        sumX += vx;
+        sumY += vy;
+    }
+    float invSumX = 1.0 / max(abs(sumX), 1e-6) * sign(sumX == 0.0 ? 1.0 : sumX);
+    float invSumY = 1.0 / max(abs(sumY), 1e-6) * sign(sumY == 0.0 ? 1.0 : sumY);
+    for (int i = 0; i < 4; ++i) {
+        wx[i] *= invSumX;
+        wy[i] *= invSumY;
     }
 
-    vec4 color = accum / max(abs(totalWeight), 1e-6);
+    vec4 accum = vec4(0.0);
+    for (int j = 0; j < 4; ++j) {
+        int cy = clamp(base.y + j - 1, 0, maxCoord.y);
+        vec4 row = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            int cx = clamp(base.x + i - 1, 0, maxCoord.x);
+            row += texelFetch(texSampler, ivec2(cx, cy), 0) * wx[i];
+        }
+        accum += row * wy[j];
+    }
+
+    vec4 color = accum;
     if (pc.useTexAlpha == 0) color.a = 1.0;
     outColor = clamp(color, 0.0, 1.0);
 }

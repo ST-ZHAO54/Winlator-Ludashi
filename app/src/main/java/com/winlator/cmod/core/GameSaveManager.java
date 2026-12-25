@@ -405,7 +405,14 @@ public final class GameSaveManager {
                 return new BackupResult(false, null, 0, wholeProfile, "No save files to back up");
             }
 
-            if (out.exists() && !out.delete()) {
+            if (automatic && out.exists()) {
+                File prev = new File(gameDir, "auto-prev.zip");
+                if (prev.exists()) prev.delete();
+                if (!out.renameTo(prev) && !out.delete()) {
+                    tmp.delete();
+                    return new BackupResult(false, null, count, wholeProfile, "Could not replace previous backup");
+                }
+            } else if (out.exists() && !out.delete()) {
                 tmp.delete();
                 return new BackupResult(false, null, count, wholeProfile, "Could not replace previous backup");
             }
@@ -434,6 +441,54 @@ public final class GameSaveManager {
             if (!profile.exists() && !profile.mkdirs()) {
                 return new RestoreResult(false, 0, "Could not create Wine profile");
             }
+
+            // Best-effort safety snapshot before overwriting current saves.
+            // Stored with .bak extension so getLatestBackup() (*.zip) never picks it.
+            try {
+                File gameDir = getGameDir(shortcut);
+                if (gameDir.exists() || gameDir.mkdirs()) {
+                    List<File> customs = customSaveFolders(shortcut);
+                    File custom = customs.isEmpty() ? null : customs.get(0);
+                    List<String> roots = custom == null ? getSaveRoots(shortcut) : Collections.emptyList();
+                    boolean wholeProfile = custom == null && roots.isEmpty();
+                    List<String> effectiveRoots = wholeProfile || custom != null ? null : new ArrayList<>(roots);
+                    if (effectiveRoots != null) {
+                        for (String identityRoot : IDENTITY_ROOTS) {
+                            if (new File(profile, identityRoot).exists() && !effectiveRoots.contains(identityRoot)) {
+                                effectiveRoots.add(identityRoot);
+                            }
+                        }
+                    }
+                    List<ZipSource> preSources = new ArrayList<>();
+                    if (custom == null) {
+                        if (!wholeProfile && profile.isDirectory()) {
+                            preSources.add(new ZipSource(profile, effectiveRoots, ""));
+                        }
+                    } else {
+                        for (int i = 0; i < customs.size(); i++) {
+                            if (customs.get(i).isDirectory()) {
+                                preSources.add(new ZipSource(customs.get(i), null, customPrefix(i)));
+                            }
+                        }
+                    }
+                    if (!preSources.isEmpty()) {
+                        File preOut = new File(gameDir, "pre-restore.zip.bak");
+                        File preTmp = new File(gameDir, "pre-restore.zip.bak.tmp");
+                        if (preTmp.exists()) preTmp.delete();
+                        int preCount = writeZip(preSources, preTmp);
+                        if (preCount > 0) {
+                            if (preOut.exists()) preOut.delete();
+                            if (!preTmp.renameTo(preOut)) {
+                                FileUtils.copy(preTmp, preOut);
+                                preTmp.delete();
+                            }
+                        } else {
+                            preTmp.delete();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+
             File canonicalProfile = profile.getCanonicalFile();
             List<File> customTargets = null;
             int written = 0;

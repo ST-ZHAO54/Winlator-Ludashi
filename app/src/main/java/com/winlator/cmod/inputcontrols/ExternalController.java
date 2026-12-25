@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.XServerDisplayActivity;
+import com.winlator.cmod.math.Mathf;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -169,32 +170,97 @@ public class ExternalController {
         return obj instanceof ExternalController ? ((ExternalController)obj).id.equals(this.id) : super.equals(obj);
     }
 
-    private void processJoystickInput(MotionEvent event, int historyPos) {
-        state.thumbLX = getCenteredAxis(event, MotionEvent.AXIS_X, historyPos);
-        state.thumbLY = getCenteredAxis(event, MotionEvent.AXIS_Y, historyPos);
-        state.thumbRX = getCenteredAxis(event, MotionEvent.AXIS_Z, historyPos);
-        state.thumbRY = getCenteredAxis(event, MotionEvent.AXIS_RZ, historyPos);
+    private static final float TRIGGER_PRESS_THRESHOLD = 0.25f;
+    private static final float MIN_RADIAL_DEADZONE = 0.05f;
+    private final float[] stickScratch = new float[2];
 
-        if (historyPos == -1) {
+    private static float getRawAxis(MotionEvent event, InputDevice device, int axis) {
+        if (device == null || device.getMotionRange(axis, event.getSource()) == null) return 0.0f;
+        return event.getAxisValue(axis);
+    }
+
+    private static float getAxisFlat(InputDevice device, int source, int axis) {
+        if (device == null) return 0.0f;
+        InputDevice.MotionRange range = device.getMotionRange(axis, source);
+        return range != null ? range.getFlat() : 0.0f;
+    }
+
+    private static boolean hasAnalogTrigger(InputDevice device, int source, boolean left) {
+        if (device == null) return false;
+        int primary = left ? MotionEvent.AXIS_LTRIGGER : MotionEvent.AXIS_RTRIGGER;
+        int secondary = left ? MotionEvent.AXIS_BRAKE : MotionEvent.AXIS_GAS;
+        return device.getMotionRange(primary, source) != null || device.getMotionRange(secondary, source) != null;
+    }
+
+    private static void applyRadialDeadzone(float x, float y, float flat, float[] out) {
+        float dz = Math.min(ControlElement.STICK_DEAD_ZONE, Math.max(flat, MIN_RADIAL_DEADZONE));
+        float mag = (float) Math.hypot(x, y);
+        if (mag <= dz) {
+            out[0] = 0.0f;
+            out[1] = 0.0f;
+            return;
+        }
+        float scaled = Math.min(1.0f, (mag - dz) / (1.0f - dz));
+        float factor = scaled / mag;
+        out[0] = Mathf.clamp(x * factor, -1.0f, 1.0f);
+        out[1] = Mathf.clamp(y * factor, -1.0f, 1.0f);
+    }
+
+    private void processJoystickInput(MotionEvent event, int historyPos) {
+        InputDevice device = event.getDevice();
+        if (device == null) return;
+        int source = event.getSource();
+
+        float lx = getRawAxis(event, device, MotionEvent.AXIS_X);
+        float ly = getRawAxis(event, device, MotionEvent.AXIS_Y);
+        float flatL = Math.max(getAxisFlat(device, source, MotionEvent.AXIS_X),
+                getAxisFlat(device, source, MotionEvent.AXIS_Y));
+        applyRadialDeadzone(lx, ly, flatL, stickScratch);
+        state.thumbLX = stickScratch[0];
+        state.thumbLY = stickScratch[1];
+
+        boolean hasZ = device.getMotionRange(MotionEvent.AXIS_Z, source) != null
+                || device.getMotionRange(MotionEvent.AXIS_RZ, source) != null;
+        int rxAxis = hasZ ? MotionEvent.AXIS_Z : MotionEvent.AXIS_RX;
+        int ryAxis = hasZ ? MotionEvent.AXIS_RZ : MotionEvent.AXIS_RY;
+        float rx = getRawAxis(event, device, rxAxis);
+        float ry = getRawAxis(event, device, ryAxis);
+        float flatR = Math.max(getAxisFlat(device, source, rxAxis),
+                getAxisFlat(device, source, ryAxis));
+        applyRadialDeadzone(rx, ry, flatR, stickScratch);
+        state.thumbRX = stickScratch[0];
+        state.thumbRY = stickScratch[1];
+
+        if (historyPos == -1 && (device.getMotionRange(MotionEvent.AXIS_HAT_X, source) != null
+                || device.getMotionRange(MotionEvent.AXIS_HAT_Y, source) != null)) {
             float axisX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X, historyPos);
             float axisY = getCenteredAxis(event, MotionEvent.AXIS_HAT_Y, historyPos);
 
-            state.dpad[0] = axisY == -1.0f && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[1] = axisX == 1.0f && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[2] = axisY == 1.0f && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[3] = axisX == -1.0f && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
+            state.dpad[0] = axisY == -1.0f;
+            state.dpad[1] = axisX == 1.0f;
+            state.dpad[2] = axisY == 1.0f;
+            state.dpad[3] = axisX == -1.0f;
         }
     }
 
 
 
     private void processTriggerButton(MotionEvent event) {
-        float l = event.getAxisValue(MotionEvent.AXIS_LTRIGGER) == 0f ? event.getAxisValue(MotionEvent.AXIS_BRAKE) : event.getAxisValue(MotionEvent.AXIS_LTRIGGER);
-        float r = event.getAxisValue(MotionEvent.AXIS_RTRIGGER) == 0f ? event.getAxisValue(MotionEvent.AXIS_GAS) : event.getAxisValue(MotionEvent.AXIS_RTRIGGER);
-        state.triggerL = l;
-        state.triggerR = r;
-        state.setPressed(IDX_BUTTON_L2, l == 1.0f);
-        state.setPressed(IDX_BUTTON_R2, r == 1.0f);
+        InputDevice device = event.getDevice();
+        if (device == null) return;
+        int source = event.getSource();
+        if (hasAnalogTrigger(device, source, true) && !triggerLPressedViaButton) {
+            float lt = getRawAxis(event, device, MotionEvent.AXIS_LTRIGGER);
+            float l = lt == 0f ? getRawAxis(event, device, MotionEvent.AXIS_BRAKE) : lt;
+            state.triggerL = l;
+            state.setPressed(IDX_BUTTON_L2, l >= TRIGGER_PRESS_THRESHOLD);
+        }
+        if (hasAnalogTrigger(device, source, false) && !triggerRPressedViaButton) {
+            float rt = getRawAxis(event, device, MotionEvent.AXIS_RTRIGGER);
+            float r = rt == 0f ? getRawAxis(event, device, MotionEvent.AXIS_GAS) : rt;
+            state.triggerR = r;
+            state.setPressed(IDX_BUTTON_R2, r >= TRIGGER_PRESS_THRESHOLD);
+        }
     }
 
     public boolean isXboxController() {
@@ -353,8 +419,6 @@ public class ExternalController {
     public boolean updateStateFromMotionEvent(MotionEvent event) {
         if (isJoystickDevice(event)) {
             processTriggerButton(event);
-            int historySize = event.getHistorySize();
-            for (int i = 0; i < historySize; i++) processJoystickInput(event, i);
             processJoystickInput(event, -1);
             return true;
         }
@@ -367,27 +431,42 @@ public class ExternalController {
         int keyCode = event.getKeyCode();
         int buttonIdx = getButtonIdxByKeyCode(keyCode);
         if (buttonIdx != -1) {
-            if (buttonIdx == IDX_BUTTON_L2) {
+            if (buttonIdx == IDX_BUTTON_L2 || buttonIdx == IDX_BUTTON_R2) {
+                boolean left = buttonIdx == IDX_BUTTON_L2;
+                InputDevice device = event.getDevice();
+                if (!hasAnalogTrigger(device, event.getSource(), left)
+                        && !hasAnalogTrigger(device, InputDevice.SOURCE_JOYSTICK, left)) {
+                    if (left) {
+                        triggerLPressedViaButton = pressed;
+                        state.triggerL = pressed ? 1.0f : 0.0f;
+                    } else {
+                        triggerRPressedViaButton = pressed;
+                        state.triggerR = pressed ? 1.0f : 0.0f;
+                    }
+                    state.setPressed(buttonIdx, pressed);
+                }
                 return true;
-            } else if (buttonIdx == IDX_BUTTON_R2) {
-                return true;
-            } else
+            } else {
                 state.setPressed(buttonIdx, pressed);
+            }
             return true;
         }
 
+        boolean fallbackDpad = (event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0
+                && (Math.abs(state.thumbLX) >= ControlElement.STICK_DEAD_ZONE
+                || Math.abs(state.thumbLY) >= ControlElement.STICK_DEAD_ZONE);
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
-                state.dpad[0] = pressed && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
+                if (!fallbackDpad) state.dpad[0] = pressed;
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                state.dpad[1] = pressed && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
+                if (!fallbackDpad) state.dpad[1] = pressed;
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                state.dpad[2] = pressed && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
+                if (!fallbackDpad) state.dpad[2] = pressed;
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                state.dpad[3] = pressed && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
+                if (!fallbackDpad) state.dpad[3] = pressed;
                 return true;
         }
         return false;
@@ -557,6 +636,7 @@ public class ExternalController {
         }
 
         InputDevice device = event.getDevice();
+        if (device == null) return 0.0f;
         InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
         if (range == null) return 0.0f;
 

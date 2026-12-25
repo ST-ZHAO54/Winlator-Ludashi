@@ -8,7 +8,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     add_link_options("-Wl,-z,max-page-size=16384")
 endif()
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function-declaration")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wno-unused-function -Wimplicit-function-declaration")
 
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(adrenotools)
@@ -110,7 +110,7 @@ set(VULKAN_RENDERER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/winlator/renderer/vulkan)
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_vert.h
-    COMMAND glslangValidator -V --vn window_vert_code
+    COMMAND glslangValidator -V -Os --vn window_vert_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_vert.h
             ${VULKAN_RENDERER_DIR}/window.vert
     DEPENDS ${VULKAN_RENDERER_DIR}/window.vert
@@ -119,7 +119,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h
-    COMMAND glslangValidator -V --vn window_frag_code
+    COMMAND glslangValidator -V -Os --vn window_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h
             ${VULKAN_RENDERER_DIR}/window.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window.frag
@@ -128,7 +128,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_sgsr_frag.h
-    COMMAND glslangValidator -V --vn window_sgsr_frag_code
+    COMMAND glslangValidator -V -Os --vn window_sgsr_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_sgsr_frag.h
             ${VULKAN_RENDERER_DIR}/window_sgsr.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window_sgsr.frag
@@ -137,7 +137,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_fsr1_frag.h
-    COMMAND glslangValidator -V --vn window_fsr1_frag_code
+    COMMAND glslangValidator -V -Os --vn window_fsr1_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_fsr1_frag.h
             ${VULKAN_RENDERER_DIR}/window_fsr1.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window_fsr1.frag
@@ -146,7 +146,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_lanczos_frag.h
-    COMMAND glslangValidator -V --vn window_lanczos_frag_code
+    COMMAND glslangValidator -V -Os --vn window_lanczos_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_lanczos_frag.h
             ${VULKAN_RENDERER_DIR}/window_lanczos.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window_lanczos.frag
@@ -155,7 +155,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_stretch_frag.h
-    COMMAND glslangValidator -V --vn window_stretch_frag_code
+    COMMAND glslangValidator -V -Os --vn window_stretch_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_stretch_frag.h
             ${VULKAN_RENDERER_DIR}/window_stretch.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window_stretch.frag
@@ -164,7 +164,7 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_postfx_frag.h
-    COMMAND glslangValidator -V --vn window_postfx_frag_code
+    COMMAND glslangValidator -V -Os --vn window_postfx_frag_code
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_postfx_frag.h
             ${VULKAN_RENDERER_DIR}/window_postfx.frag
     DEPENDS ${VULKAN_RENDERER_DIR}/window_postfx.frag

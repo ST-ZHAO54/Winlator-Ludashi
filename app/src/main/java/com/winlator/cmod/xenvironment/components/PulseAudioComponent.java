@@ -1,6 +1,7 @@
 package com.winlator.cmod.xenvironment.components;
 
 import android.content.Context;
+import android.media.AudioManager;
 import android.os.Process;
 
 import com.winlator.cmod.core.EnvVars;
@@ -94,6 +95,21 @@ public class PulseAudioComponent extends EnvironmentComponent {
         }
     }
 
+    private static int getOutputSampleRate(Context context) {
+        int sampleRate = 48000;
+        try {
+            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager != null) {
+                String rateStr = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+                if (rateStr != null && !rateStr.isEmpty()) {
+                    int parsed = Integer.parseInt(rateStr);
+                    if (parsed >= 44100 && parsed <= 192000) sampleRate = parsed;
+                }
+            }
+        } catch (Exception ignored) {}
+        return sampleRate;
+    }
+
     private int execPulseAudio() {
         Context context = environment.getContext();
         File workingDir = new File(context.getFilesDir(), "pulseaudio-oboe");
@@ -103,10 +119,11 @@ public class PulseAudioComponent extends EnvironmentComponent {
         if (configDir.exists()) FileUtils.delete(configDir);
 
         String api = "1".equals(guestEnv.get("PULSEAUDIO_API")) ? "1" : "0";
+        int sampleRate = getOutputSampleRate(context);
         File configFile = new File(workingDir, "default.pa");
         if (!FileUtils.writeString(configFile, String.join("\n",
                 "load-module module-native-protocol-unix auth-anonymous=1 auth-cookie-enabled=0 socket=\"" + socketConfig.path + "\"",
-                "load-module module-oboe-sink api=" + api,
+                "load-module module-oboe-sink api=" + api + " rate=" + sampleRate,
                 "set-default-sink OboeSink")))
             throw new IllegalStateException("Unable to write PulseAudio configuration");
 

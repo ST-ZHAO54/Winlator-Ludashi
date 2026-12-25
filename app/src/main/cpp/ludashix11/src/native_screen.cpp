@@ -8,10 +8,35 @@
 #include "core/wire_extensions.h"
 #include "core/atom_catalog.h"
 #include <string_view>
+#include <atomic>
 #include <X11/extensions/presentproto.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 
 namespace ludashi::x11 {
 namespace {
+void NotifyBannerinGameFrame() {
+#ifdef __ANDROID__
+    using BannerinGameFrameFn = void (*)(void*, void*);
+    static std::atomic<BannerinGameFrameFn> cachedFn{nullptr};
+    static std::atomic<uint32_t> probeCounter{0};
+    if (auto* f = cachedFn.load(std::memory_order_acquire)) {
+        f(nullptr, nullptr);
+        return;
+    }
+    const uint32_t count = probeCounter.fetch_add(1, std::memory_order_relaxed);
+    if ((count & 127u) != 0u) return;
+    if (void* handle = dlopen("libbannerin.so", RTLD_LAZY | RTLD_NOLOAD)) {
+        auto* sym = reinterpret_cast<BannerinGameFrameFn>(
+                dlsym(handle, "Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGameFrame"));
+        if (sym) {
+            cachedFn.store(sym, std::memory_order_release);
+            sym(nullptr, nullptr);
+        }
+    }
+#endif
+}
 bool TrackFrameRequests([[maybe_unused]] bool diagnostics) {
 #ifdef LUDASHI_HOST_TEST
     // Host renderers use serials to synchronize injected acquire and fence waits.
@@ -175,6 +200,7 @@ void NativeScreen::UpdateExternal(u32 id, u64 generation, sp<NativeExternalFrame
             resource->As<WindowNode>()->generation != generation) return;
     externalFrames.insert_or_assign(id, External{generation, frame});
     HudFrame(id);
+    NotifyBannerinGameFrame();
     {
         std::lock_guard lock(state);
         if (sceneCurrent) {
@@ -455,6 +481,7 @@ void NativeScreen::Present(sp<PresentTicket> ticket) {
         ticket->diagnosticQueued = std::chrono::steady_clock::now();
     }
     HudFrame(ticket->window);
+    NotifyBannerinGameFrame();
     // Limit producer buffer reuse, not the Vulkan compositor. A compositor-only
     // sleep made the game report unbounded FPS while rendering fewer frames.
     const int limit = producerLimit.load(std::memory_order_relaxed);

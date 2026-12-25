@@ -344,11 +344,19 @@ public class DXVKConfigDialog extends ContentDialog {
         if (!asyncCache.isEmpty() && !asyncCache.equals("0"))
             envVars.put("DXVK_GPLASYNCCACHE", "1");
 
-        if (!content.isEmpty())
+        if (!content.isEmpty()) {
+            if (envVars.has("DXVK_CONFIG")) {
+                String existing = envVars.get("DXVK_CONFIG");
+                if (!existing.isEmpty()) content = existing + "; " + content;
+            }
             envVars.put("DXVK_CONFIG", content);
+        }
 
+        String cachePath = context.getFilesDir() + "/imagefs/" + ImageFs.CACHE_PATH;
         envVars.put("VKD3D_FEATURE_LEVEL", config.get("vkd3dLevel"));
-        envVars.put("DXVK_STATE_CACHE_PATH", context.getFilesDir() + "/imagefs/" + ImageFs.CACHE_PATH);
+        envVars.put("DXVK_STATE_CACHE_PATH", cachePath);
+        envVars.put("VKD3D_SHADER_CACHE_PATH", cachePath);
+        envVars.put("MESA_SHADER_CACHE_DIR", cachePath);
     }
 
     private boolean isVersionAllowedForArch(String version, boolean isARM64EC) {

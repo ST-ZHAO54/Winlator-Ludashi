@@ -23,6 +23,7 @@ public class SysVSharedMemory {
         private int fd;
         private long size;
         private ByteBuffer data;
+        private SharedMemory sharedMemory;
     }
 
     public int getFd(int shmid) {
@@ -35,14 +36,31 @@ public class SysVSharedMemory {
     public int get(long size) {
         synchronized (shmemories) {
             int index = shmemories.size();
-            int fd = ashmemCreateRegion(index, size);
-            if (fd < 0) fd = createSharedMemory("sysvshm-"+index, (int)size);
+            int fd = -1;
+            SharedMemory retained = null;
+            if (size > 0 && size <= Integer.MAX_VALUE) {
+                fd = createMemoryFd("sysvshm-"+index, (int)size);
+            }
+            if (fd < 0) fd = ashmemCreateRegion(index, size);
+            if (fd < 0 && size > 0 && size <= Integer.MAX_VALUE) {
+                retained = createSharedMemoryObject("sysvshm-"+index, (int)size);
+                if (retained != null) {
+                    fd = getSharedMemoryFd(retained);
+                    if (fd < 0) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                            retained.close();
+                        }
+                        retained = null;
+                    }
+                }
+            }
             if (fd < 0) return -1;
 
             SHMemory shmemory = new SHMemory();
             int id = ++maxSHMemoryId;
             shmemory.fd = fd;
             shmemory.size = size;
+            shmemory.sharedMemory = retained;
             shmemories.put(id, shmemory);
             return id;
         }
@@ -56,7 +74,13 @@ public class SysVSharedMemory {
                     unmapSHMSegment(shmemory.data, shmemory.size);
                     shmemory.data = null;
                 }
-                if (shmemory.fd != -1) {
+                if (shmemory.sharedMemory != null) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        shmemory.sharedMemory.close();
+                    }
+                    shmemory.sharedMemory = null;
+                    shmemory.fd = -1;
+                } else if (shmemory.fd != -1) {
                     XConnectorEpoll.closeFd(shmemory.fd);
                     shmemory.fd = -1;
                 }
@@ -98,19 +122,23 @@ public class SysVSharedMemory {
         }
     }
 
-    private static int createSharedMemory(String name, int size) {
+    private static SharedMemory createSharedMemoryObject(String name, int size) {
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                SharedMemory sharedMemory = SharedMemory.create(name, size);
-                try {
-                    Method method = sharedMemory.getClass().getMethod("getFd");
-                    Object ret = method.invoke(sharedMemory);
-                    if (ret != null) return (int)ret;
-                }
-                catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {}
+                return SharedMemory.create(name, size);
             }
         }
         catch (ErrnoException e) {}
+        return null;
+    }
+
+    private static int getSharedMemoryFd(SharedMemory sharedMemory) {
+        try {
+            Method method = sharedMemory.getClass().getMethod("getFd");
+            Object ret = method.invoke(sharedMemory);
+            if (ret != null) return (int)ret;
+        }
+        catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {}
         return -1;
     }
 

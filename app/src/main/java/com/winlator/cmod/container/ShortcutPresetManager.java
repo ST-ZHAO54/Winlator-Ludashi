@@ -22,17 +22,18 @@ public final class ShortcutPresetManager {
         "Environment Variables", "Display / FPS", "Input Controls"
     };
     private static final String[][] KEYS = {
-        {"graphicsDriver","graphicsDriverConfig","renderer","rendererNative","rendererDriver",
+        {"graphicsDriver","graphicsDriverConfig","renderer","rendererNative","rendererDriverId",
          "rendererPresentMode","rendererFilterMode","surfaceFormat","useDisplayX","trueDisplayX",
          "displayXPerformanceMode","displayXPresentAtRefreshRate","displayXPresentMode","displayXDynamicRange",
-         "displayXPrecisePresentation","displayServer","blacklistedExtensions"},
+         "displayXPrecisePresentation","displayServer","blacklistedExtensions","audioDriver"},
         {"dxwrapper","dxwrapperConfig","wincomponents"},
         {"emulator","box64Version","box64Preset","fexcoreVersion","fexcorePreset","forceSsbs"},
         {"envVars","lc_all","autoMesaGlVersionOverride"},
-        {"screenSize","fullscreenStretched","frameGen","frameGenMultiplier",
+        {"screenSize","fullscreenStretched","frameGen","frameGenEngine","frameGenMultiplier",
          "frameGenTargetRate","frameGenFlowScale","sharpnessEffect","sharpnessLevel",
          "sharpnessDenoise"},
-        {"controlsProfile","inputType","exclusiveXInput","disableXinput",
+        {"controlsProfile","inputType","exclusiveXInput","disableXinput","bannerinXInput",
+         "stickPacing","controllerIdentity",
          "enableRelativeMouse","disableMouse","hideCursor","simTouchScreen","syncCpuTopology","cpuList"}
     };
 

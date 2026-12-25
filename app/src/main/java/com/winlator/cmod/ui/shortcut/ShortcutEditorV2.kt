@@ -380,14 +380,18 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
 
     fun applyRenderingMode(mode: String) {
         renderingMode = mode
-        var next = envPut(envVars, "TU_DEBUG", null)
-        next = envPut(next, "TU_AUTOTUNE_ALGO", null)
-        next = when (mode) {
-            "Sysmem" -> envPut(next, "TU_DEBUG", "sysmem")
-            "Gmem" -> envPut(next, "TU_DEBUG", "gmem")
-            "Autotuner Profiled" -> envPut(next, "TU_AUTOTUNE_ALGO", "profiled")
-            else -> next
+        val currentDebug = envVars.split(" ").firstOrNull { it.startsWith("TU_DEBUG=") }
+            ?.substringAfter("TU_DEBUG=") ?: ""
+        val preserved = currentDebug.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "sysmem" && it != "gmem" }
+            .toMutableList()
+        when (mode) {
+            "Sysmem" -> preserved.add("sysmem")
+            "Gmem" -> preserved.add("gmem")
         }
+        var next = envPut(envVars, "TU_DEBUG", preserved.joinToString(",").ifEmpty { null })
+        next = envPut(next, "TU_AUTOTUNE_ALGO", if (mode == "Autotuner Profiled") "profiled" else null)
         setEnvironment(next)
     }
 

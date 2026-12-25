@@ -79,7 +79,7 @@ void VulkanRendererContext::createLanczosPipeline() {
     pi.subpass = 0;
 
     VkResult result = vk_.CreateGraphicsPipelines(
-        device, VK_NULL_HANDLE, 1, &pi, nullptr, &lanczosPipeline);
+        device, pipelineCache, 1, &pi, nullptr, &lanczosPipeline);
 
     vk_.DestroyShaderModule(device, frag, nullptr);
     vk_.DestroyShaderModule(device, vert, nullptr);
@@ -438,7 +438,8 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         FrameGenTarget& realTarget = frameGenTargets[currentFrame];
         processFrameGeneration(cb, realTarget.image, generatedCount);
         if (frameGenSwapchainStorage && generatedCount > 0) {
-            generateFrameGeneration(cb, 0, 0, swapchainImages[imgIdx], swapchainViews[imgIdx]);
+            generateFrameGeneration(cb, 0, (frameGenEngine == 0 && imgIdx < 7) ? imgIdx : 0,
+                                    swapchainImages[imgIdx], swapchainViews[imgIdx]);
             transitionGeneratedSwapchainImage(cb, swapchainImages[imgIdx]);
         } else {
             for (uint32_t generation = 0; generation < generatedCount; generation++) {

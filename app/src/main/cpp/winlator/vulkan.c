@@ -12,20 +12,26 @@
 #include <stdbool.h>
 #include <string.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <android/api-level.h>
 #include "../adrenotools/include/adrenotools/driver.h"
 
 #define LOG_TAG "System.out"
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
-VkInstance instance;
+VkInstance instance = VK_NULL_HANDLE;
 VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
-PFN_vkGetPhysicalDeviceProperties getPhysicalDeviceProperties;
-PFN_vkEnumerateDeviceExtensionProperties enumerateDeviceExtensionProperties;
-PFN_vkEnumeratePhysicalDevices enumeratePhysicalDevices;
-PFN_vkDestroyInstance destroyInstance;
+PFN_vkGetPhysicalDeviceProperties getPhysicalDeviceProperties = NULL;
+PFN_vkEnumerateDeviceExtensionProperties enumerateDeviceExtensionProperties = NULL;
+PFN_vkEnumeratePhysicalDevices enumeratePhysicalDevices = NULL;
+PFN_vkDestroyInstance destroyInstance = NULL;
 
 static void *vulkan_handle = NULL;
+static pthread_mutex_t g_sys_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool g_sys_cache_valid = false;
+static char g_sys_renderer[256] = {0};
+static char g_sys_version[64] = {0};
+static uint32_t g_sys_vendor_id = 0;
 
 // Diagnostics only: record the last concrete failure stage for Winlator Labs.
 // Never change normal Vulkan initialization or game renderer decisions.
@@ -45,58 +51,115 @@ static const char *labs_vk_error_name(VkResult code) {
     }
 }
 
+static void cleanup_vulkan(void) {
+    if (instance != VK_NULL_HANDLE && destroyInstance)
+        destroyInstance(instance, NULL);
+    instance = VK_NULL_HANDLE;
+    physicalDevice = VK_NULL_HANDLE;
+    getPhysicalDeviceProperties = NULL;
+    enumerateDeviceExtensionProperties = NULL;
+    enumeratePhysicalDevices = NULL;
+    destroyInstance = NULL;
+    if (vulkan_handle) {
+        dlclose(vulkan_handle);
+        vulkan_handle = NULL;
+    }
+}
 
+static bool is_system_driver(JNIEnv *env, jstring driverName) {
+    if (driverName == NULL) return true;
+    const char *chars = (*env)->GetStringUTFChars(env, driverName, NULL);
+    if (!chars) return true;
+    bool is_sys = (strcmp(chars, "System") == 0);
+    (*env)->ReleaseStringUTFChars(env, driverName, chars);
+    return is_sys;
+}
 
 static char *get_native_library_dir(JNIEnv *env, jobject context) {
-    char *native_libdir;
+    char *native_libdir = NULL;
 
     if (context != NULL) {
-        jclass class_ = (*env)->FindClass(env,"com/winlator/cmod/core/AppUtils");
-        jmethodID getNativeLibraryDir = (*env)->GetStaticMethodID(env, class_, "getNativeLibDir",
-                                                               "(Landroid/content/Context;)Ljava/lang/String;");
-        jstring nativeLibDir = (jstring)(*env)->CallStaticObjectMethod(env, class_,
-                                                                     getNativeLibraryDir,
-                                                                     context);
-        if (nativeLibDir)
-            native_libdir = (char *)(*env)->GetStringUTFChars(env, nativeLibDir, NULL);
+        jclass class_ = (*env)->FindClass(env, "com/winlator/cmod/core/AppUtils");
+        if (class_) {
+            jmethodID getNativeLibraryDir = (*env)->GetStaticMethodID(env, class_, "getNativeLibDir",
+                                                                   "(Landroid/content/Context;)Ljava/lang/String;");
+            if (getNativeLibraryDir) {
+                jstring nativeLibDir = (jstring)(*env)->CallStaticObjectMethod(env, class_,
+                                                                             getNativeLibraryDir,
+                                                                             context);
+                if (nativeLibDir) {
+                    const char *chars = (*env)->GetStringUTFChars(env, nativeLibDir, NULL);
+                    if (chars) {
+                        native_libdir = strdup(chars);
+                        (*env)->ReleaseStringUTFChars(env, nativeLibDir, chars);
+                    }
+                    (*env)->DeleteLocalRef(env, nativeLibDir);
+                }
+            }
+            (*env)->DeleteLocalRef(env, class_);
+        }
     }
 
     return native_libdir;
 }
 
 static char *get_driver_path(JNIEnv *env, jobject context, const char *driver_name) {
-    char *driver_path;
-    char *absolute_path;
+    char *driver_path = NULL;
+    if (context == NULL || driver_name == NULL) return NULL;
 
     jclass contextWrapperClass = (*env)->FindClass(env, "android/content/ContextWrapper");
-    jmethodID  getFilesDir = (*env)->GetMethodID(env, contextWrapperClass, "getFilesDir", "()Ljava/io/File;");
-    jobject  filesDirObj = (*env)->CallObjectMethod(env, context, getFilesDir);
-    jclass fileClass = (*env)->GetObjectClass(env, filesDirObj);
-    jmethodID getAbsolutePath = (*env)->GetMethodID(env, fileClass, "getAbsolutePath", "()Ljava/lang/String;");
-    jstring absolutePath = (jstring)(*env)->CallObjectMethod(env,filesDirObj,
-                                                             getAbsolutePath);
-
-    if (absolutePath) {
-        absolute_path = (char *)(*env)->GetStringUTFChars(env,absolutePath, NULL);
-        asprintf(&driver_path, "%s/contents/adrenotools/%s/", absolute_path, driver_name);
-        (*env)->ReleaseStringUTFChars(env,absolutePath, absolute_path);
+    if (!contextWrapperClass) return NULL;
+    jmethodID getFilesDir = (*env)->GetMethodID(env, contextWrapperClass, "getFilesDir", "()Ljava/io/File;");
+    jobject filesDirObj = getFilesDir ? (*env)->CallObjectMethod(env, context, getFilesDir) : NULL;
+    if (filesDirObj) {
+        jclass fileClass = (*env)->GetObjectClass(env, filesDirObj);
+        if (fileClass) {
+            jmethodID getAbsolutePath = (*env)->GetMethodID(env, fileClass, "getAbsolutePath", "()Ljava/lang/String;");
+            jstring absolutePath = getAbsolutePath ? (jstring)(*env)->CallObjectMethod(env, filesDirObj, getAbsolutePath) : NULL;
+            if (absolutePath) {
+                const char *absolute_path = (*env)->GetStringUTFChars(env, absolutePath, NULL);
+                if (absolute_path) {
+                    if (asprintf(&driver_path, "%s/contents/adrenotools/%s/", absolute_path, driver_name) < 0)
+                        driver_path = NULL;
+                    (*env)->ReleaseStringUTFChars(env, absolutePath, absolute_path);
+                }
+                (*env)->DeleteLocalRef(env, absolutePath);
+            }
+            (*env)->DeleteLocalRef(env, fileClass);
+        }
+        (*env)->DeleteLocalRef(env, filesDirObj);
     }
+    (*env)->DeleteLocalRef(env, contextWrapperClass);
 
     return driver_path;
 }
 
 static char *get_library_name(JNIEnv *env, jobject context, const char *driver_name) {
-    char *library_name;
+    char *library_name = NULL;
+    if (context == NULL || driver_name == NULL) return NULL;
 
     jclass adrenotoolsManager = (*env)->FindClass(env, "com/winlator/cmod/contents/AdrenotoolsManager");
+    if (!adrenotoolsManager) return NULL;
     jmethodID constructor = (*env)->GetMethodID(env, adrenotoolsManager, "<init>", "(Landroid/content/Context;)V");
-    jobject  adrenotoolsManagerObj = (*env)->NewObject(env, adrenotoolsManager, constructor, context);
-    jmethodID getLibraryName = (*env)->GetMethodID(env, adrenotoolsManager, "getLibraryName","(Ljava/lang/String;)Ljava/lang/String;");
-    jstring driverName = (*env)->NewStringUTF(env, driver_name);
-    jstring libraryName = (jstring)(*env)->CallObjectMethod(env, adrenotoolsManagerObj,getLibraryName, driverName);
-
-    if (libraryName)
-        library_name = (char *)(*env)->GetStringUTFChars(env, libraryName, NULL);
+    jobject adrenotoolsManagerObj = constructor ? (*env)->NewObject(env, adrenotoolsManager, constructor, context) : NULL;
+    if (adrenotoolsManagerObj) {
+        jmethodID getLibraryName = (*env)->GetMethodID(env, adrenotoolsManager, "getLibraryName", "(Ljava/lang/String;)Ljava/lang/String;");
+        jstring driverName = (*env)->NewStringUTF(env, driver_name);
+        if (getLibraryName && driverName) {
+            jstring libraryName = (jstring)(*env)->CallObjectMethod(env, adrenotoolsManagerObj, getLibraryName, driverName);
+            if (libraryName) {
+                const char *chars = (*env)->GetStringUTFChars(env, libraryName, NULL);
+                if (chars) {
+                    library_name = strdup(chars);
+                    (*env)->ReleaseStringUTFChars(env, libraryName, chars);
+                }
+                (*env)->DeleteLocalRef(env, libraryName);
+            }
+        }
+        if (driverName) (*env)->DeleteLocalRef(env, driverName);
+        (*env)->DeleteLocalRef(env, adrenotoolsManagerObj);
+    }
+    (*env)->DeleteLocalRef(env, adrenotoolsManager);
 
     return library_name;
 }
@@ -145,6 +208,8 @@ static void init_vulkan(JNIEnv  *env, jobject context, const char *driver_name) 
     native_library_dir = get_native_library_dir(env, context);
     if (!library_name || !library_name[0] || !native_library_dir ||
         asprintf(&tmpdir, "%stemp", driver_path) < 0) {
+        free(library_name);
+        free(native_library_dir);
         free(driver_path);
         free(tmpdir);
         vulkan_handle = NULL;
@@ -156,18 +221,22 @@ static void init_vulkan(JNIEnv  *env, jobject context, const char *driver_name) 
     vulkan_handle = adrenotools_open_libvulkan(
         RTLD_LOCAL | RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM,
         tmpdir, native_library_dir, driver_path, library_name, NULL, NULL);
+    free(library_name);
+    free(native_library_dir);
     free(tmpdir);
     free(driver_path);
 }
 
 static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject context, int caps_probe) {
-    VkResult result;
+    VkResult result = VK_ERROR_INITIALIZATION_FAILED;
     VkInstanceCreateInfo create_info = {};
-    char *driver_name = NULL;
+    const char *driver_name = NULL;
     if (caps_probe) labs_last_failure[0] = 0;
 
+    cleanup_vulkan();
+
     if (driverName != NULL)
-        driver_name = (char *)(*env)->GetStringUTFChars(env, driverName, NULL);
+        driver_name = (*env)->GetStringUTFChars(env, driverName, NULL);
 
     if (caps_probe && driver_name && strcmp(driver_name, "System")) {
         // Give a concrete missing-package reason before invoking AdrenoTools.
@@ -183,7 +252,10 @@ static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject co
                     "AdrenoTools metadata file (meta.json) is missing or unreadable.");
         }
         free(driver_path);
-        if (labs_last_failure[0]) return VK_ERROR_INITIALIZATION_FAILED;
+        if (labs_last_failure[0]) {
+            result = VK_ERROR_INITIALIZATION_FAILED;
+            goto fail;
+        }
     }
 
     if (driver_name && strcmp(driver_name, "System"))
@@ -200,7 +272,8 @@ static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject co
                 (driver_name && strcmp(driver_name, "System")) ? "Custom" : "System",
                 reason ? reason : "loader returned no handle");
         }
-        return VK_ERROR_INITIALIZATION_FAILED;
+        result = VK_ERROR_INITIALIZATION_FAILED;
+        goto fail;
     }
 
     PFN_vkGetInstanceProcAddr gip = (PFN_vkGetInstanceProcAddr)dlsym(vulkan_handle, "vkGetInstanceProcAddr");
@@ -211,7 +284,8 @@ static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject co
         if (caps_probe) snprintf(labs_last_failure, sizeof(labs_last_failure),
             "Driver loaded but required Vulkan exports are missing "
             "(vkGetInstanceProcAddr, vkCreateInstance or vkEnumerateInstanceVersion).");
-        return VK_ERROR_INITIALIZATION_FAILED;
+        result = VK_ERROR_INITIALIZATION_FAILED;
+        goto fail;
     }
 
     int apiLevel = android_get_device_api_level();
@@ -249,7 +323,8 @@ static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject co
             "vkCreateInstance failed: %s (%d). The selected driver may not support "
             "the Vulkan instance version requested by Android.",
             labs_vk_error_name(result), (int)result);
-        return result;
+        instance = VK_NULL_HANDLE;
+        goto fail;
     }
 
     getPhysicalDeviceProperties = (PFN_vkGetPhysicalDeviceProperties)gip(instance, "vkGetPhysicalDeviceProperties");
@@ -262,10 +337,19 @@ static VkResult create_instance_impl(jstring driverName, JNIEnv *env, jobject co
         if (caps_probe) snprintf(labs_last_failure, sizeof(labs_last_failure),
             "Vulkan instance was created, but one or more physical-device "
             "enumeration functions are missing.");
-        return VK_ERROR_INITIALIZATION_FAILED;
+        result = VK_ERROR_INITIALIZATION_FAILED;
+        goto fail;
     }
 
+    if (driver_name)
+        (*env)->ReleaseStringUTFChars(env, driverName, driver_name);
     return VK_SUCCESS;
+
+fail:
+    if (driver_name)
+        (*env)->ReleaseStringUTFChars(env, driverName, driver_name);
+    cleanup_vulkan();
+    return result;
 }
 
 static VkResult create_instance(jstring driverName, JNIEnv *env, jobject context) {
@@ -304,115 +388,163 @@ static VkResult enumerate_physical_devices() {
     return VK_SUCCESS;
 }
 
+static bool ensure_system_cache_locked(JNIEnv *env, jobject context) {
+    if (g_sys_cache_valid) return true;
+    VkPhysicalDeviceProperties props = {};
+    if (create_instance(NULL, env, context) != VK_SUCCESS) {
+        printf("Failed to create instance");
+        cleanup_vulkan();
+        return false;
+    }
+    if (enumerate_physical_devices() != VK_SUCCESS) {
+        printf("Failed to query physical devices");
+        cleanup_vulkan();
+        return false;
+    }
+    getPhysicalDeviceProperties(physicalDevice, &props);
+    snprintf(g_sys_version, sizeof(g_sys_version), "%d.%d.%d",
+             VK_VERSION_MAJOR(props.apiVersion),
+             VK_VERSION_MINOR(props.apiVersion),
+             VK_VERSION_PATCH(props.apiVersion));
+    snprintf(g_sys_renderer, sizeof(g_sys_renderer), "%s", props.deviceName);
+    g_sys_vendor_id = props.vendorID;
+    g_sys_cache_valid = true;
+    cleanup_vulkan();
+    return true;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_winlator_cmod_core_GPUInformation_getVulkanVersion(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
-    VkPhysicalDeviceProperties props = {};
-    char *driverVersion;
+    if (is_system_driver(env, driverName)) {
+        char version[64];
+        pthread_mutex_lock(&g_sys_cache_lock);
+        bool ok = ensure_system_cache_locked(env, context);
+        if (ok) snprintf(version, sizeof(version), "%s", g_sys_version);
+        pthread_mutex_unlock(&g_sys_cache_lock);
+        return (*env)->NewStringUTF(env, ok ? version : "Unknown");
+    }
 
-    if  (create_instance(driverName, env, context) != VK_SUCCESS) {
+    VkPhysicalDeviceProperties props = {};
+    char driverVersion[64];
+
+    if (create_instance(driverName, env, context) != VK_SUCCESS) {
         printf("Failed to create instance");
+        cleanup_vulkan();
         return (*env)->NewStringUTF(env, "Unknown");
     }
 
     if (enumerate_physical_devices() != VK_SUCCESS) {
         printf("Failed to query physical devices");
+        cleanup_vulkan();
         return (*env)->NewStringUTF(env, "Unknown");
     }
 
     getPhysicalDeviceProperties(physicalDevice, &props);
-    uint32_t api_version_major = VK_VERSION_MAJOR(props.apiVersion);
-    uint32_t api_version_minor = VK_VERSION_MINOR(props.apiVersion);
-    uint32_t api_version_patch = VK_VERSION_PATCH(props.apiVersion);
-    asprintf(&driverVersion, "%d.%d.%d", api_version_major, api_version_minor, api_version_patch);
+    snprintf(driverVersion, sizeof(driverVersion), "%d.%d.%d",
+             VK_VERSION_MAJOR(props.apiVersion),
+             VK_VERSION_MINOR(props.apiVersion),
+             VK_VERSION_PATCH(props.apiVersion));
 
-    destroyInstance(instance, NULL);
-
-    if (vulkan_handle)
-        dlclose(vulkan_handle);
-
+    cleanup_vulkan();
     return (*env)->NewStringUTF(env, driverVersion);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_cmod_core_GPUInformation_getVendorID(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+    if (is_system_driver(env, driverName)) {
+        uint32_t vendorID = 0;
+        pthread_mutex_lock(&g_sys_cache_lock);
+        if (ensure_system_cache_locked(env, context))
+            vendorID = g_sys_vendor_id;
+        pthread_mutex_unlock(&g_sys_cache_lock);
+        return vendorID;
+    }
+
     VkPhysicalDeviceProperties props = {};
     uint32_t vendorID;
 
-    if  (create_instance(driverName, env, context) != VK_SUCCESS) {
+    if (create_instance(driverName, env, context) != VK_SUCCESS) {
         printf("Failed to create instance");
+        cleanup_vulkan();
         return 0;
     }
 
     if (enumerate_physical_devices() != VK_SUCCESS) {
         printf("Failed to query physical devices");
+        cleanup_vulkan();
         return 0;
     }
 
     getPhysicalDeviceProperties(physicalDevice, &props);
     vendorID = props.vendorID;
 
-    destroyInstance(instance, NULL);
-
-    if (vulkan_handle)
-        dlclose(vulkan_handle);
-
+    cleanup_vulkan();
     return vendorID;
 }
 
 
 JNIEXPORT jstring JNICALL
 Java_com_winlator_cmod_core_GPUInformation_getRenderer(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+    if (is_system_driver(env, driverName)) {
+        char renderer[256];
+        pthread_mutex_lock(&g_sys_cache_lock);
+        bool ok = ensure_system_cache_locked(env, context);
+        if (ok) snprintf(renderer, sizeof(renderer), "%s", g_sys_renderer);
+        pthread_mutex_unlock(&g_sys_cache_lock);
+        return (*env)->NewStringUTF(env, ok ? renderer : "Unknown");
+    }
+
     VkPhysicalDeviceProperties props = {};
-    char *renderer;
 
-
-    if  (create_instance(driverName, env, context) != VK_SUCCESS) {
+    if (create_instance(driverName, env, context) != VK_SUCCESS) {
         printf("Failed to create instance");
+        cleanup_vulkan();
         return (*env)->NewStringUTF(env, "Unknown");
     }
 
     if (enumerate_physical_devices() != VK_SUCCESS) {
         printf("Failed to query physical devices");
+        cleanup_vulkan();
         return (*env)->NewStringUTF(env, "Unknown");
     }
 
     getPhysicalDeviceProperties(physicalDevice, &props);
-    asprintf(&renderer, "%s", props.deviceName);
-
-    destroyInstance(instance, NULL);
-
-    if (vulkan_handle)
-        dlclose(vulkan_handle);
-
-    return (*env)->NewStringUTF(env, renderer);
+    jstring result = (*env)->NewStringUTF(env, props.deviceName);
+    cleanup_vulkan();
+    return result;
 }
 
 JNIEXPORT jobjectArray JNICALL
 Java_com_winlator_cmod_core_GPUInformation_enumerateExtensions(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
-    jobjectArray extensions;
+    jclass stringClass = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray extensions = NULL;
     VkResult result;
-    uint32_t extensionCount;
+    uint32_t extensionCount = 0;
 
-    if  (create_instance(driverName, env, context) != VK_SUCCESS) {
+    if (create_instance(driverName, env, context) != VK_SUCCESS) {
         printf("Failed to create instance");
-        return (*env)->NewObjectArray(env, 0, (*env)->FindClass(env, "java/lang/String"), NULL);
+        cleanup_vulkan();
+        return (*env)->NewObjectArray(env, 0, stringClass, NULL);
     }
 
     if (enumerate_physical_devices() != VK_SUCCESS) {
         printf("Failed to query physical devices");
-        return (*env)->NewObjectArray(env, 0, (*env)->FindClass(env, "java/lang/String"), NULL);
+        cleanup_vulkan();
+        return (*env)->NewObjectArray(env, 0, stringClass, NULL);
     }
 
     result = enumerateDeviceExtensionProperties(physicalDevice, NULL, &extensionCount, NULL);
 
     if (result != VK_SUCCESS || extensionCount < 1) {
         printf("Failed to query extension count");
-        return (*env)->NewObjectArray(env, 0, (*env)->FindClass(env, "java/lang/String"), NULL);
+        cleanup_vulkan();
+        return (*env)->NewObjectArray(env, 0, stringClass, NULL);
     }
 
     VkExtensionProperties *extensionProperties = malloc(sizeof(VkExtensionProperties) * extensionCount);
     if (!extensionProperties) {
-        return (*env)->NewObjectArray(env, 0, (*env)->FindClass(env, "java/lang/String"), NULL);
+        cleanup_vulkan();
+        return (*env)->NewObjectArray(env, 0, stringClass, NULL);
     }
     result = enumerateDeviceExtensionProperties(physicalDevice, NULL, &extensionCount,
                                                 extensionProperties);
@@ -420,23 +552,19 @@ Java_com_winlator_cmod_core_GPUInformation_enumerateExtensions(JNIEnv *env, jcla
     if (result != VK_SUCCESS) {
         free(extensionProperties);
         printf("Failed to query extensions");
-        return (*env)->NewObjectArray(env, 0, (*env)->FindClass(env, "java/lang/String"), NULL);
+        cleanup_vulkan();
+        return (*env)->NewObjectArray(env, 0, stringClass, NULL);
     }
 
-    extensions = (jobjectArray) (*env)->NewObjectArray(env, extensionCount,
-                                                       (*env)->FindClass(env, "java/lang/String"),
-                                                       NULL);
-    for (int i = 0; i < extensionCount; i++) {
-        (*env)->SetObjectArrayElement(env, extensions, i,
-                                      (*env)->NewStringUTF(env, extensionProperties[i].extensionName));
+    extensions = (jobjectArray)(*env)->NewObjectArray(env, extensionCount, stringClass, NULL);
+    for (uint32_t i = 0; i < extensionCount; i++) {
+        jstring extName = (*env)->NewStringUTF(env, extensionProperties[i].extensionName);
+        (*env)->SetObjectArrayElement(env, extensions, i, extName);
+        (*env)->DeleteLocalRef(env, extName);
     }
 
     free(extensionProperties);
-    destroyInstance(instance, NULL);
-
-    if (vulkan_handle)
-        dlclose(vulkan_handle);
-
+    cleanup_vulkan();
     return extensions;
 }
 

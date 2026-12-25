@@ -344,7 +344,7 @@ class EGLNativeRenderer final : public NativeRenderer {
         }
         const auto prune = [&](auto &cache) {
             for (auto i = cache.begin(); i != cache.end();) {
-                if (i->second.owner.expired() || serial - i->second.used > 32) {
+                if ((i->second.owner.expired() && serial - i->second.used > 3) || serial - i->second.used > 32) {
                     Delete(i->second);
                     i = cache.erase(i);
                 } else

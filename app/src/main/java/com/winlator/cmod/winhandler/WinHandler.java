@@ -61,9 +61,9 @@ public class WinHandler {
     private final DatagramPacket sendPacket = new DatagramPacket(sendData.array(), 64);
     private final DatagramPacket receivePacket = new DatagramPacket(receiveData.array(), 64);
     private final ArrayDeque<Runnable> actions = new ArrayDeque<>();
-    private boolean initReceived = false;
+    private volatile boolean initReceived = false;
     private boolean running = false;
-    private OnGetProcessInfoListener onGetProcessInfoListener;
+    private volatile OnGetProcessInfoListener onGetProcessInfoListener;
     private final Map<Integer, ExternalController> controllers = new HashMap<>();
     private InetAddress localhost;
     private byte inputType = DEFAULT_INPUT_TYPE;
@@ -121,7 +121,7 @@ public class WinHandler {
     private LocalServerSocket vibrationServer;
     private volatile boolean vibrationRunning = false;
     private boolean[] vibrationEnabledSlots = new boolean[MAX_CONTROLLERS];
-    private boolean vibrationMasterEnabled = true; // master switch — off = NO controller vibration at all
+    private volatile boolean vibrationMasterEnabled = true; // master switch — off = NO controller vibration at all
 
     // Per-container rumble tuning (ported from Bannerlator), pushed by XServerDisplayActivity once the
     // container is resolved and live from the in-game Vibration dialog. 0=Off 1=Controller 2=Device 3=Both.
@@ -307,7 +307,7 @@ public class WinHandler {
     private boolean xinputDisabled;
     private boolean xinputDisabledInitialized = false;
 
-    private int fallbackSlot = -1;
+    private volatile int fallbackSlot = -1;
 
     private final InputManager inputManager;
     private final InputManager.InputDeviceListener inputDeviceListener;
@@ -588,9 +588,12 @@ public class WinHandler {
                             int slot = (buf[6] & 0xFF) | ((buf[7] & 0xFF) << 8);
                             triggerVibration(strong, weak, durationMs, slot);
                         }
-                        client.close();
-                    } catch (IOException e) {
+                    } catch (Exception e) {
                         Log.e("WinHandler", "Vibration client error: " + e.getMessage());
+                    } finally {
+                        try {
+                            client.close();
+                        } catch (IOException ignored) {}
                     }
                 }
             } catch (IOException e) {
@@ -602,9 +605,11 @@ public class WinHandler {
     }
 
     private void triggerVibration(int strong, int weak, int durationMs, int slot) {
-        // Master kill-switch: off = no controller vibration at all, regardless of slot. This catches
-        // rumble on ANY slot (incl. an out-of-range/unmapped slot the per-slot gate below would miss).
+        // Master kill-switch: off = no controller vibration at all, regardless of slot.
         if (!vibrationMasterEnabled)
+            return;
+
+        if (slot < 0 || slot >= MAX_CONTROLLERS)
             return;
 
         // Per-container mode: Off short-circuits everything below (per-slot gate, dispatch).
@@ -613,7 +618,7 @@ public class WinHandler {
             return;
 
         // Check if vibration is enabled for this slot
-        if (slot >= 0 && slot < MAX_CONTROLLERS && !vibrationEnabledSlots[slot])
+        if (!vibrationEnabledSlots[slot])
             return;
 
         int duration = Math.max(1, durationMs);
@@ -748,6 +753,10 @@ public class WinHandler {
         if (stopping) {
             if (device != null) stopVibrationTarget(device);
             if (fallbackVibrator != null) fallbackVibrator.cancel();
+            return;
+        }
+
+        if (vibrationIntensity <= 0) {
             return;
         }
 
@@ -984,7 +993,8 @@ public class WinHandler {
             }
 
             case RequestCodes.GET_PROCESS: {
-                if (onGetProcessInfoListener == null)
+                OnGetProcessInfoListener listener = onGetProcessInfoListener;
+                if (listener == null)
                     return;
                 receiveData.position(receiveData.position() + 4);
                 int numProcesses = receiveData.getShort();
@@ -998,7 +1008,7 @@ public class WinHandler {
                 receiveData.get(bytes);
                 String name = StringUtils.fromANSIString(bytes);
 
-                onGetProcessInfoListener.onGetProcessInfo(index, numProcesses,
+                listener.onGetProcessInfo(index, numProcesses,
                         new ProcessInfo(pid, name, memoryUsage, affinityMask, wow64Process));
                 break;
             }
@@ -1079,11 +1089,12 @@ public class WinHandler {
 
                 while (running) {
                     socket.receive(receivePacket);
-
-                    synchronized (actions) {
+                    try {
                         receiveData.rewind();
                         byte requestCode = receiveData.get();
                         handleRequest(requestCode, receivePacket.getPort());
+                    } catch (Exception e) {
+                        Log.w("WinHandler", "UDP request handling failed", e);
                     }
                 }
             } catch (IOException e) {

@@ -147,7 +147,7 @@ object GyroCalibrator {
         private val timeout = Runnable { finish(evaluate()) }
 
         internal fun start(): Boolean {
-            if (!manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)) {
+            if (!manager.registerListener(this, sensor, 5000)) {
                 onResult(Result.Unavailable)
                 return false
             }

@@ -27,9 +27,12 @@ public class FrameRating extends FrameLayout implements Runnable {
     private Context context;
     private long lastTime = 0;
     private int frameCount = 0;
-    private float lastFPS = 0;
+    private volatile float lastFPS = 0;
     private long nativeFrameCount, nativeElapsedMs;
     private String totalRAM = null;
+    private volatile String cachedRamText = "N/A";
+    private volatile long lastRamReadMs = 0L;
+    private final java.util.concurrent.atomic.AtomicBoolean ramReadInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
     private final TextView tvFPS;
     private final TextView tvRenderer;
     private final TextView tvGPU;
@@ -59,6 +62,7 @@ public class FrameRating extends FrameLayout implements Runnable {
     public FrameRating(Context context, HashMap graphicsDriverConfig, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         this.context = context;
+        this.graphicsDriverConfig = graphicsDriverConfig;
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         View view = LayoutInflater.from(context).inflate(R.layout.frame_rating, this, false);
         tvFPS = view.findViewById(R.id.TVFPS);
@@ -66,11 +70,32 @@ public class FrameRating extends FrameLayout implements Runnable {
         tvRenderer = view.findViewById(R.id.TVRenderer);
         tvRenderer.setText("Vulkan");
         tvGPU = view.findViewById(R.id.TVGPU);
-        tvGPU.setText(GPUInformation.getRenderer(graphicsDriverConfig.get("version").toString(), context));
+        tvGPU.setText(GPUInformation.getRenderer(getDriverVersion(), context));
         tvRAM = view.findViewById(R.id.TVRAM);
         totalRAM = getTotalRAM();
-        this.graphicsDriverConfig = graphicsDriverConfig;
+        refreshRamAsync(SystemClock.elapsedRealtime());
         addView(view);
+    }
+
+    private String getDriverVersion() {
+        if (graphicsDriverConfig == null) return "System";
+        Object version = graphicsDriverConfig.get("version");
+        return version != null ? version.toString() : "System";
+    }
+
+    private void refreshRamAsync(long nowMs) {
+        if (nowMs - lastRamReadMs < 1000L && lastRamReadMs != 0L) return;
+        if (!ramReadInFlight.compareAndSet(false, true)) return;
+        Thread t = new Thread(() -> {
+            try {
+                cachedRamText = getAvailableRAM();
+                lastRamReadMs = SystemClock.elapsedRealtime();
+            } finally {
+                ramReadInFlight.set(false);
+            }
+        }, "FrameRating-ram");
+        t.setDaemon(true);
+        t.start();
     }
 
     private String getTotalRAM() {
@@ -99,7 +124,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         long[] mem = readMeminfo();
         if (mem[0] <= 0 || mem[1] < 0) return "N/A";
         long usedKb = mem[0] - mem[1];
-        return StringUtils.formatBytes(usedKb * 1024L, false);
+        return StringUtils.formatBytes(usedKb * 1024L, true);
     }
 
     public void setRenderer(String renderer) {
@@ -118,7 +143,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         frameGenerationActive = false;
         tvFPS.setTextColor(defaultFpsColor);
         tvRenderer.setText(lastKnownRenderer != null ? lastKnownRenderer : "Vulkan");
-        tvGPU.setText(GPUInformation.getRenderer(graphicsDriverConfig.get("version").toString(), context));
+        tvGPU.setText(GPUInformation.getRenderer(getDriverVersion(), context));
     }
 
     public boolean hasSavedPref() {
@@ -159,6 +184,7 @@ public class FrameRating extends FrameLayout implements Runnable {
             long generated = sampleGeneratedFrames();
             lastFPS = frameCount * 1000f / elapsed;
             outputFPS = (frameCount + generated) * 1000f / elapsed;
+            refreshRamAsync(time);
             post(this);
             lastTime = time;
             frameCount = 0;
@@ -178,7 +204,7 @@ public class FrameRating extends FrameLayout implements Runnable {
                 android.graphics.Color.rgb(176, 255, 176)), base.length(), text.length(),
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         tvFPS.setText(text);
-        tvRAM.setText(getAvailableRAM() + " GB Used / " + totalRAM + " Total");
+        tvRAM.setText(cachedRamText + " Used / " + totalRAM + " Total");
     }
 
     public void updateNativeFrames(long frames, long elapsedMs) {
@@ -190,6 +216,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         lastFPS = nativeFrameCount * 1000f / nativeElapsedMs;
         outputFPS = (nativeFrameCount + generated) * 1000f / nativeElapsedMs;
         nativeFrameCount = nativeElapsedMs = 0;
+        refreshRamAsync(SystemClock.elapsedRealtime());
         run();
     }
 

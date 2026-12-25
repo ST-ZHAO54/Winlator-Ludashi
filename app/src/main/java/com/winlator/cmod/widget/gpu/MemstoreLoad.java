@@ -7,12 +7,14 @@ import java.util.ArrayDeque;
 
 final class MemstoreLoad {
     static final long GIVE_UP_SAMPLES = 5_000L;
+    static final long GIVE_UP_MS = 5_000L;
 
     private final long windowMs;
     private final ArrayDeque<long[]> history = new ArrayDeque<>(); // {timeMs, busy, samples, moves}
     private boolean working;
     private boolean failed;
     private long waited;
+    private long waitStartMs = -1L;
     private Integer last;
 
     MemstoreLoad(long windowMs) { this.windowMs = windowMs; }
@@ -30,15 +32,19 @@ final class MemstoreLoad {
             if (nowMs - second[0] < windowMs) break;
             history.removeFirst();
         }
-        if (previous == null) return null;
+        if (previous == null) {
+            if (waitStartMs < 0) waitStartMs = nowMs;
+            return null;
+        }
         long fresh = counts[1] - previous[2];
         if (fresh <= 0) return last;
         if (!working) {
             if (counts[2] > previous[3]) {
                 working = true;
             } else {
+                if (waitStartMs < 0) waitStartMs = previous[0];
                 waited += fresh;
-                if (waited >= GIVE_UP_SAMPLES) failed = true;
+                if (waited >= GIVE_UP_SAMPLES || (nowMs - waitStartMs) >= GIVE_UP_MS) failed = true;
                 return null;
             }
         }
@@ -53,6 +59,7 @@ final class MemstoreLoad {
     /** The totals stop while sampling is off; the next reading starts a new window. */
     void pause() {
         history.clear();
+        if (!working) waitStartMs = -1L;
         last = null;
     }
 

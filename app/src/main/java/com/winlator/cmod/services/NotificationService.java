@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class NotificationService extends Service {
     private static final String TAG = "WinlatorNotification";
     public static final String ACTION_EXIT = "com.winlator.cmod.action.EXIT";
-    private static boolean isRunning = false;
+    private static volatile boolean isRunning = false;
     private final AtomicBoolean exiting = new AtomicBoolean(false);
     public static PowerManager.WakeLock wakeLock = null;
 
@@ -74,6 +74,10 @@ public class NotificationService extends Service {
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         if (powerManager != null && wakeLock == null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Winlator::KeepAlive");
+            wakeLock.setReferenceCounted(false);
+        }
+        if (wakeLock != null && !wakeLock.isHeld()) {
+            wakeLock.acquire();
         }
         return START_NOT_STICKY;
     }
@@ -107,6 +111,8 @@ public class NotificationService extends Service {
             } finally {
                 // Remove the persistent notification and all Winlator tasks before
                 // terminating the app process, including when a game is active.
+                isRunning = false;
+                if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);

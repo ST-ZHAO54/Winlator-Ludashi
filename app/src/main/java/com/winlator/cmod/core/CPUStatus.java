@@ -11,6 +11,8 @@ public abstract class CPUStatus {
     private static long previousCpuTotal = -1L;
     private static long previousCpuIdle = -1L;
     private static volatile String[] cpuTempPaths;
+    private static volatile short[] cachedMaxClockSpeeds;
+    private static volatile boolean procStatDenied = false;
 
     public static short[] getCurrentClockSpeeds() {
         int numProcessors = Runtime.getRuntime().availableProcessors();
@@ -23,39 +25,56 @@ public abstract class CPUStatus {
     }
 
     public static short getMaxClockSpeed(int cpuIndex) {
+        if (cpuIndex < 0) return 0;
+        short[] cache = cachedMaxClockSpeeds;
+        if (cache == null || cpuIndex >= cache.length) {
+            int numProcessors = Math.max(Runtime.getRuntime().availableProcessors(), cpuIndex + 1);
+            short[] next = new short[numProcessors];
+            if (cache != null) System.arraycopy(cache, 0, next, 0, cache.length);
+            cache = next;
+            cachedMaxClockSpeeds = cache;
+        }
+        short cached = cache[cpuIndex];
+        if (cached > 0) return cached;
         int maxFreq = FileUtils.readInt("/sys/devices/system/cpu/cpu" + cpuIndex + "/cpufreq/cpuinfo_max_freq");
-        return (short) (maxFreq / 1000);
+        short mhz = (short) (maxFreq / 1000);
+        if (mhz > 0) cache[cpuIndex] = mhz;
+        return mhz;
     }
 
     public static synchronized int getCpuUsagePercent() {
-        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
-            String line = reader.readLine();
-            if (line != null) {
-                String[] parts = line.trim().split("\\s+");
-                if (parts.length >= 5 && "cpu".equals(parts[0])) {
-                    long total = 0L;
-                    long idle = 0L;
-                    for (int i = 1; i < parts.length; i++) {
-                        long value = Long.parseLong(parts[i]);
-                        total += value;
-                        if (i == 4 || i == 5) idle += value;
-                    }
+        if (!procStatDenied) {
+            try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
+                String line = reader.readLine();
+                if (line != null) {
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 5 && "cpu".equals(parts[0])) {
+                        long total = 0L;
+                        long idle = 0L;
+                        for (int i = 1; i < parts.length; i++) {
+                            long value = Long.parseLong(parts[i]);
+                            total += value;
+                            if (i == 4 || i == 5) idle += value;
+                        }
 
-                    long oldTotal = previousCpuTotal;
-                    long oldIdle = previousCpuIdle;
-                    previousCpuTotal = total;
-                    previousCpuIdle = idle;
+                        long oldTotal = previousCpuTotal;
+                        long oldIdle = previousCpuIdle;
+                        previousCpuTotal = total;
+                        previousCpuIdle = idle;
 
-                    if (oldTotal >= 0L && oldIdle >= 0L) {
-                        long deltaTotal = total - oldTotal;
-                        long deltaIdle = idle - oldIdle;
-                        if (deltaTotal > 0L) {
-                            return clampPercent((int) (((deltaTotal - Math.max(0L, deltaIdle)) * 100L) / deltaTotal));
+                        if (oldTotal >= 0L && oldIdle >= 0L) {
+                            long deltaTotal = total - oldTotal;
+                            long deltaIdle = idle - oldIdle;
+                            if (deltaTotal > 0L) {
+                                return clampPercent((int) (((deltaTotal - Math.max(0L, deltaIdle)) * 100L) / deltaTotal));
+                            }
                         }
                     }
                 }
+            } catch (SecurityException | java.io.IOException ignored) {
+                procStatDenied = true;
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
         return getClockFreqLoadPercent();
     }
@@ -114,7 +133,12 @@ public abstract class CPUStatus {
                 if (rank < 0) continue;
                 File temp = new File(zone, "temp");
                 if (!temp.canRead()) continue;
-                String path = temp.getAbsolutePath();
+                String path;
+                try {
+                    path = temp.getCanonicalPath();
+                } catch (java.io.IOException ignored) {
+                    path = temp.getAbsolutePath();
+                }
                 boolean duplicate = false;
                 for (TempPath old : found) {
                     if (old.path.equals(path)) {

@@ -17,7 +17,7 @@
 #include "../adrenotools/src/hook/kgsl.h"
 #include "kgsl_busy.h"
 
-#define SAMPLE_NS 50000000L
+#define SAMPLE_NS 10000000L
 // Context mode: how many samples between scans of the context entries.
 #define SCAN_EVERY 10
 

@@ -96,6 +96,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     unsigned char *cursorData = stbi_load_from_memory(data, len, &w, &h, &c, 4);
     
     AAsset_close(cursorAsset);
+    if (!cursorData) return;
     
     auto cursorDrawable = std::make_unique<struct Drawable>();
     cursorDrawable->id = -1;
@@ -119,8 +120,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
                  AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
                  
     ret = AHardwareBuffer_allocate(&desc, &cursorDrawable->ahb);
-    if (ret != 0)
-        return; 
+    if (ret != 0) {
+        stbi_image_free(cursorData);
+        return;
+    }
         
     AHardwareBuffer_Desc outDesc{};
     AHardwareBuffer_describe(cursorDrawable->ahb, &outDesc);
@@ -129,8 +132,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     uint8_t *dst, *src;
         
     ret = AHardwareBuffer_lock(cursorDrawable->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, reinterpret_cast<void **>(&dst));
-    if (ret != 0)    
+    if (ret != 0) {
+        stbi_image_free(cursorData);
         return;
+    }
         
     src = reinterpret_cast<uint8_t *>(cursorData);
     
@@ -139,6 +144,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     }
     
     AHardwareBuffer_unlock(cursorDrawable->ahb, nullptr);
+    stbi_image_free(cursorData);
     
     auto rootCursor = std::make_unique<struct Cursor>();
     rootCursor->id = cursorDrawable->id;
@@ -161,10 +167,11 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     env->DeleteLocalRef(windowManagerObj);
     env->DeleteLocalRef(inputDeviceManagerObj);
     
-    effectComposer.init();
-
-    if (xserver.isDisplayX() && windowManager.getRootWindow()->drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
-        effectComposer.setColorSwapEnabled(true);
+    if (xserver.isDisplayX()) {
+        effectComposer.init();
+        if (windowManager.getRootWindow()->drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
+            effectComposer.setColorSwapEnabled(true);
+    }
     
     renderer.windowManager = &windowManager;
     renderer.cursorManager = &cursorManager;
@@ -343,11 +350,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
                 renderer.destroyTexture(cursor->image->glTexture.get()); 
                 
             jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-            jint id = env->GetIntField(pointWindowObj, cache.windowID);
+            if (pointWindowObj != nullptr) {
+                jint id = env->GetIntField(pointWindowObj, cache.windowID);
+                env->DeleteLocalRef(pointWindowObj);
 
-            auto pointWindow = windowManager.getWindow(id);
-            if (pointWindow && pointWindow->cursor == cursor)
-                pointWindow->cursor = nullptr;
+                auto pointWindow = windowManager.getWindow(id);
+                if (pointWindow && pointWindow->cursor == cursor)
+                    pointWindow->cursor = nullptr;
+            }
                 
             cursorManager.removeCursor(env, cursor);
         });
@@ -357,11 +367,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
             JNIEnv *env = cache.getEnv();
 
             jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-            jint id = env->GetIntField(pointWindowObj, cache.windowID);
+            if (pointWindowObj != nullptr) {
+                jint id = env->GetIntField(pointWindowObj, cache.windowID);
+                env->DeleteLocalRef(pointWindowObj);
 
-            auto pointWindow = windowManager.getWindow(id);
-            if (pointWindow && pointWindow->cursor == cursor)
-                pointWindow->cursor = nullptr;
+                auto pointWindow = windowManager.getWindow(id);
+                if (pointWindow && pointWindow->cursor == cursor)
+                    pointWindow->cursor = nullptr;
+            }
 
             displayX.updateCursor(nullptr);
             cursorManager.removeCursor(env, cursor);
