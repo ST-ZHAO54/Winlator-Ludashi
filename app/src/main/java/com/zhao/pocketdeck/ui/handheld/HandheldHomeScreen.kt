@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryStd
@@ -103,7 +104,15 @@ enum class HandheldFilter {
 }
 
 enum class HandheldOverlay {
-    NONE, GAME_ACTIONS, CONFIRM_ROLLBACK, CREATE_CONTAINER, EDIT_CONTAINER
+    NONE,
+    GAME_ACTIONS,
+    CONFIRM_ROLLBACK,
+    CREATE_CONTAINER,
+    EDIT_CONTAINER,
+    ADD_GAME,
+    RENAME_GAME,
+    CONFIRM_DELETE_GAME,
+    NEW_PROFILE
 }
 
 @Immutable
@@ -144,6 +153,12 @@ data class HandheldActions(
     val onDismissOverlay: () -> Unit,
     val onRestoreSnapshot: (HandheldGameEntry) -> Unit,
     val onGameSettingsChanged: () -> Unit,
+    // Game management
+    val onAddGame: (HandheldAddGameRequest) -> Unit,
+    val onPickExeFile: () -> Unit,
+    val onChangeCover: (HandheldGameEntry) -> Unit,
+    val onRenameGame: (HandheldGameEntry, String) -> Unit,
+    val onDeleteGame: (HandheldGameEntry) -> Unit,
     // Containers page
     val onLaunchContainerDesktop: (HandheldContainerEntry) -> Unit,
     val onCreateContainer: (HandheldCreateContainerRequest) -> Unit,
@@ -156,16 +171,22 @@ data class HandheldActions(
     // Controls page
     val onTestRumble: (HandheldPadEntry) -> Unit,
     val onControlsConfigChanged: (HandheldControlsConfig) -> Unit,
+    val onCreateProfile: (String) -> Unit,
+    val onEditProfileTouch: (HandheldProfileEntry) -> Unit,
+    val onEditProfileBindings: (HandheldProfileEntry) -> Unit,
     // Settings page
     val onVisualConfigChanged: (HandheldVisualConfig) -> Unit,
     val onDefaultLaunchChanged: (Boolean) -> Unit,
     val onGlobalAutoBackupChanged: (Boolean) -> Unit,
+    val onOpenSteam: () -> Unit,
+    val onOpenContainersSettings: () -> Unit,
+    val onOpenLabs: () -> Unit,
+    val onOpenGpuTests: () -> Unit,
+    val onOpenFileManager: () -> Unit,
     // Classic bridges (advanced tools only)
     val onOpenClassicLibrary: () -> Unit,
     val onOpenClassicContainers: () -> Unit,
     val onOpenClassicControls: () -> Unit,
-    val onOpenSteam: () -> Unit,
-    val onOpenFileManager: () -> Unit,
     val onOpenClassicSettings: () -> Unit
 )
 
@@ -181,14 +202,19 @@ fun HandheldHomeScreen(
     containers: List<HandheldContainerEntry>,
     editingContainer: HandheldContainerEntry?,
     creatingContainer: Boolean,
+    pendingExePath: String,
     runtimeNeedsInstall: Boolean,
     runtimeInstalling: Boolean,
     runtimeProgress: Int,
     runtimeError: String?,
     pads: List<HandheldPadEntry>,
+    profiles: List<HandheldProfileEntry>,
     controlsConfig: HandheldControlsConfig,
     visualConfig: HandheldVisualConfig,
     globalAutoBackup: Boolean,
+    storageInfo: HandheldStorageInfo,
+    wineVersionLabel: String,
+    installedDrivers: List<HandheldDriverInfo>,
     overlay: HandheldOverlay,
     status: HandheldStatus,
     defaultLaunchHandheld: Boolean,
@@ -286,11 +312,15 @@ fun HandheldHomeScreen(
                         HandheldPage.CONTROLS -> {
                             HandheldControlsPage(
                                 pads = pads,
+                                profiles = profiles,
                                 config = controlsConfig,
                                 accent = smoothAccent,
                                 glassOpacity = glassAlpha,
                                 onTestRumble = actions.onTestRumble,
                                 onConfigChanged = actions.onControlsConfigChanged,
+                                onOpenNewProfile = { actions.onOpenOverlay(HandheldOverlay.NEW_PROFILE) },
+                                onEditProfileTouch = actions.onEditProfileTouch,
+                                onEditProfileBindings = actions.onEditProfileBindings,
                                 onOpenClassicControls = actions.onOpenClassicControls
                             )
                         }
@@ -300,10 +330,16 @@ fun HandheldHomeScreen(
                                 accent = smoothAccent,
                                 defaultLaunchHandheld = defaultLaunchHandheld,
                                 globalAutoBackup = globalAutoBackup,
+                                storageInfo = storageInfo,
+                                wineVersionLabel = wineVersionLabel,
+                                installedDrivers = installedDrivers,
                                 onVisualConfigChanged = actions.onVisualConfigChanged,
                                 onDefaultLaunchChanged = actions.onDefaultLaunchChanged,
                                 onGlobalAutoBackupChanged = actions.onGlobalAutoBackupChanged,
                                 onOpenSteam = actions.onOpenSteam,
+                                onOpenContainersSettings = actions.onOpenContainersSettings,
+                                onOpenLabs = actions.onOpenLabs,
+                                onOpenGpuTests = actions.onOpenGpuTests,
                                 onOpenFileManager = actions.onOpenFileManager,
                                 onOpenClassicSettings = actions.onOpenClassicSettings,
                                 onOpenClassicLibrary = actions.onOpenClassicLibrary
@@ -354,7 +390,10 @@ fun HandheldHomeScreen(
                         actions.onDismissOverlay()
                         actions.onOpenClassicLibrary()
                     },
-                    onGameSettingsChanged = actions.onGameSettingsChanged
+                    onGameSettingsChanged = actions.onGameSettingsChanged,
+                    onChangeCover = { actions.onChangeCover(game) },
+                    onRenameGame = { actions.onOpenOverlay(HandheldOverlay.RENAME_GAME) },
+                    onDeleteGame = { actions.onOpenOverlay(HandheldOverlay.CONFIRM_DELETE_GAME) }
                 )
             }
         }
@@ -377,6 +416,79 @@ fun HandheldHomeScreen(
                         Text(stringResource(R.string.cancel), color = Color.White.copy(alpha = 0.72f))
                     }
                 }
+            )
+        }
+
+        if (overlay == HandheldOverlay.CONFIRM_DELETE_GAME && selectedGame != null) {
+            AlertDialog(
+                onDismissRequest = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) },
+                containerColor = Color(0xFF171C28),
+                titleContentColor = Color.White,
+                textContentColor = Color.White.copy(alpha = 0.85f),
+                title = { Text("删除快捷方式") },
+                text = { Text("确定删除「${selectedGame.name}」的快捷方式？不会删除原始游戏文件。") },
+                confirmButton = {
+                    TextButton(onClick = { actions.onDeleteGame(selectedGame) }) {
+                        Text(stringResource(R.string.ui_delete), color = Color(0xFFFF8A80))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) }) {
+                        Text(stringResource(R.string.cancel), color = Color.White.copy(alpha = 0.72f))
+                    }
+                }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = overlay == HandheldOverlay.RENAME_GAME && selectedGame != null,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160))
+        ) {
+            selectedGame?.let { game ->
+                HandheldTextInputModal(
+                    title = "重命名游戏",
+                    label = "显示名称",
+                    initialValue = game.name,
+                    confirmLabel = "保存",
+                    accent = smoothAccent,
+                    glassOpacity = glassAlpha,
+                    onDismiss = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) },
+                    onConfirm = { newName -> actions.onRenameGame(game, newName) }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = overlay == HandheldOverlay.ADD_GAME,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160))
+        ) {
+            HandheldAddGameModal(
+                containers = containers,
+                initialExePath = pendingExePath,
+                accent = smoothAccent,
+                glassOpacity = glassAlpha,
+                onPickExeFile = actions.onPickExeFile,
+                onDismiss = actions.onDismissOverlay,
+                onAdd = actions.onAddGame
+            )
+        }
+
+        AnimatedVisibility(
+            visible = overlay == HandheldOverlay.NEW_PROFILE,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160))
+        ) {
+            HandheldTextInputModal(
+                title = "新建按键方案",
+                label = "方案名称",
+                initialValue = "PocketDeck 方案 ${profiles.size + 1}",
+                confirmLabel = "创建",
+                accent = smoothAccent,
+                glassOpacity = glassAlpha,
+                onDismiss = actions.onDismissOverlay,
+                onConfirm = actions.onCreateProfile
             )
         }
 
@@ -468,6 +580,9 @@ private fun LibraryPageBody(
                     style = MaterialTheme.typography.labelMedium
                 )
             }
+            SmallFilterPill("＋ 添加游戏", false, accent, glassAlpha) {
+                actions.onOpenOverlay(HandheldOverlay.ADD_GAME)
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -483,7 +598,7 @@ private fun LibraryPageBody(
                     EmptyShelfGlassCard(
                         accent = accent,
                         glassAlpha = glassAlpha,
-                        onOpenClassic = actions.onOpenClassicLibrary,
+                        onAddGame = { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) },
                         onOpenSteam = actions.onOpenSteam,
                         onOpenContainers = { actions.onSelectPage(HandheldPage.CONTAINERS) }
                     )
@@ -1018,7 +1133,7 @@ private fun HintChip(keyLabel: String, text: String, accent: Color? = null, onCl
 private fun EmptyShelfGlassCard(
     accent: Color,
     glassAlpha: Float,
-    onOpenClassic: () -> Unit,
+    onAddGame: () -> Unit,
     onOpenSteam: () -> Unit,
     onOpenContainers: () -> Unit
 ) {
@@ -1037,7 +1152,7 @@ private fun EmptyShelfGlassCard(
         Text(stringResource(R.string.handheld_empty_desc), color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassPillButton(stringResource(R.string.handheld_add_games), Icons.Outlined.Apps, accent, true, glassAlpha, onOpenClassic)
+            GlassPillButton(stringResource(R.string.handheld_add_games), Icons.Outlined.Add, accent, true, glassAlpha, onAddGame)
             GlassPillButton(stringResource(R.string.handheld_open_steam), Icons.Outlined.SportsEsports, accent, false, glassAlpha, onOpenSteam)
             GlassPillButton(stringResource(R.string.handheld_open_containers), Icons.Outlined.Dns, accent, false, glassAlpha, onOpenContainers)
         }

@@ -350,3 +350,321 @@ private fun OptionChipGroup(
         }
     }
 }
+
+@Immutable
+data class HandheldAddGameRequest(
+    val containerId: Int,
+    val name: String,
+    val exePath: String,
+    val renderer: String
+)
+
+/**
+ * Native frosted-glass modal for adding a PC game (.exe) shortcut directly into a container.
+ */
+@Composable
+fun HandheldAddGameModal(
+    containers: List<HandheldContainerEntry>,
+    initialExePath: String,
+    accent: Color,
+    glassOpacity: Float,
+    onPickExeFile: () -> Unit,
+    onDismiss: () -> Unit,
+    onAdd: (HandheldAddGameRequest) -> Unit
+) {
+    var selectedContainerId by remember(containers) { mutableStateOf(containers.firstOrNull()?.id ?: -1) }
+    var exePath by remember(initialExePath) { mutableStateOf(initialExePath) }
+    var gameName by remember(initialExePath) {
+        val guessed = initialExePath
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .substringBeforeLast('.')
+        mutableStateOf(guessed)
+    }
+    var renderer by remember { mutableStateOf("vulkan") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x9904060A))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 560.dp)
+                .fillMaxWidth(0.86f)
+                .glassSurface(
+                    shape = HandheldGlass.PanelShape,
+                    fillColor = Color(0xFF101521),
+                    fillAlpha = (glassOpacity + 0.24f).coerceAtMost(0.92f),
+                    topHighlightAlpha = 0.36f,
+                    accentTint = accent
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.size(36.dp).accentGlassSurface(accent, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Add, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    text = "添加游戏",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .glassSurface(CircleShape, fillAlpha = 0.50f)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Close, "关闭", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+            if (containers.isEmpty()) {
+                Text(
+                    text = "请先在「容器」页面创建一个运行容器，再添加游戏。",
+                    color = Color.White.copy(alpha = 0.80f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val selectedContainerName = containers.firstOrNull { it.id == selectedContainerId }?.name
+                        ?: containers.first().name
+                    OptionChipGroup(
+                        label = "目标容器",
+                        options = containers.map { it.name },
+                        selected = selectedContainerName,
+                        accent = accent,
+                        disabled = false
+                    ) { chosenName ->
+                        containers.firstOrNull { it.name == chosenName }?.let { selectedContainerId = it.id }
+                    }
+
+                    OutlinedTextField(
+                        value = gameName,
+                        onValueChange = { gameName = it },
+                        singleLine = true,
+                        label = { Text("游戏名称") },
+                        placeholder = { Text("例如：空洞骑士") },
+                        shape = HandheldGlass.InputShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = accent,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                            focusedLabelColor = accent,
+                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                            cursorColor = accent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = exePath,
+                            onValueChange = { exePath = it },
+                            singleLine = true,
+                            label = { Text("EXE 路径 (Wine)") },
+                            placeholder = { Text("D:/Games/Game/Game.exe") },
+                            shape = HandheldGlass.InputShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                                focusedLabelColor = accent,
+                                unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                                cursorColor = accent
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.56f)
+                                .clickable(onClick = onPickExeFile)
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("浏览", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
+                    OptionChipGroup(
+                        label = "默认渲染后端",
+                        options = listOf("vulkan", "displayx", "egl"),
+                        selected = renderer,
+                        accent = accent,
+                        disabled = false
+                    ) { renderer = it }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.50f)
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("取消", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                }
+                val canSubmit = containers.isNotEmpty() && exePath.trim().isNotEmpty()
+                Row(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .accentGlassSurface(
+                            if (canSubmit) accent else Color.Gray,
+                            HandheldGlass.ActionButtonShape
+                        )
+                        .clickable(enabled = canSubmit) {
+                            val cleanPath = exePath.trim()
+                            val fallbackName = cleanPath.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').ifEmpty { "Game" }
+                            onAdd(
+                                HandheldAddGameRequest(
+                                    containerId = selectedContainerId,
+                                    name = gameName.trim().ifEmpty { fallbackName },
+                                    exePath = cleanPath,
+                                    renderer = renderer
+                                )
+                            )
+                        }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Add, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("添加到游戏库", color = Color(0xFF0A0D14), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** Simple frosted-glass text input modal used for Rename Game and New Controller Profile. */
+@Composable
+fun HandheldTextInputModal(
+    title: String,
+    label: String,
+    initialValue: String,
+    confirmLabel: String,
+    accent: Color,
+    glassOpacity: Float,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var value by remember(initialValue) { mutableStateOf(initialValue) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x9904060A))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 340.dp, max = 460.dp)
+                .fillMaxWidth(0.82f)
+                .glassSurface(
+                    shape = HandheldGlass.PanelShape,
+                    fillColor = Color(0xFF101521),
+                    fillAlpha = (glassOpacity + 0.24f).coerceAtMost(0.92f),
+                    topHighlightAlpha = 0.36f,
+                    accentTint = accent
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                singleLine = true,
+                label = { Text(label) },
+                shape = HandheldGlass.InputShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                    focusedLabelColor = accent,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                    cursorColor = accent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.50f)
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("取消", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                }
+                val ok = value.trim().isNotEmpty()
+                Box(
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .accentGlassSurface(if (ok) accent else Color.Gray, HandheldGlass.ActionButtonShape)
+                        .clickable(enabled = ok) { onConfirm(value.trim()) }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(confirmLabel, color = Color(0xFF0A0D14), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+

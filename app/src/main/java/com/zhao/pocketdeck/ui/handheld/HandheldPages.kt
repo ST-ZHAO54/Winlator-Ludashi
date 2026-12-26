@@ -36,12 +36,15 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -94,6 +97,27 @@ data class HandheldControlsConfig(
     val alwaysOnVirtual: Boolean = false,
     val autoPauseDisconnect: Boolean = false,
     val disconnectDebounceMs: Int = 400
+)
+
+@Immutable
+data class HandheldProfileEntry(
+    val id: Int,
+    val name: String,
+    val elementCount: Int
+)
+
+@Immutable
+data class HandheldStorageInfo(
+    val usedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val freeBytes: Long = 0L
+)
+
+@Immutable
+data class HandheldDriverInfo(
+    val id: String,
+    val name: String,
+    val version: String
 )
 
 @Composable
@@ -291,11 +315,15 @@ fun HandheldContainersPage(
 @Composable
 fun HandheldControlsPage(
     pads: List<HandheldPadEntry>,
+    profiles: List<HandheldProfileEntry>,
     config: HandheldControlsConfig,
     accent: Color,
     glassOpacity: Float,
     onTestRumble: (HandheldPadEntry) -> Unit,
     onConfigChanged: (HandheldControlsConfig) -> Unit,
+    onOpenNewProfile: () -> Unit,
+    onEditProfileTouch: (HandheldProfileEntry) -> Unit,
+    onEditProfileBindings: (HandheldProfileEntry) -> Unit,
     onOpenClassicControls: () -> Unit
 ) {
     LazyColumn(
@@ -311,15 +339,15 @@ fun HandheldControlsPage(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("手柄与输入", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("已连接 ${pads.size} 个实体手柄 · 全局默认手柄策略", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
+                    Text("已连接 ${pads.size} 个实体手柄 · ${profiles.size} 套布局方案", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
                 }
                 GlassActionChip(
-                    text = "按键映射编辑器",
-                    icon = Icons.Outlined.Tune,
+                    text = "新建方案",
+                    icon = Icons.Outlined.Add,
                     accent = accent,
                     primary = true,
                     glassOpacity = glassOpacity,
-                    onClick = onOpenClassicControls
+                    onClick = onOpenNewProfile
                 )
             }
         }
@@ -382,6 +410,59 @@ fun HandheldControlsPage(
         }
 
         item {
+            GlassSectionCard("按键布局方案", Icons.Outlined.Tune, accent, glassOpacity) {
+                if (profiles.isEmpty()) {
+                    Text(
+                        text = "暂无自定义方案。点击右上角「新建方案」开始创建触控布局或手柄映射。",
+                        color = Color.White.copy(alpha = 0.68f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    profiles.forEachIndexed { idx, profile ->
+                        if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = profile.name,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${profile.elementCount} 个控件",
+                                    color = Color.White.copy(alpha = 0.62f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            GlassActionChip(
+                                text = "触控布局",
+                                icon = Icons.Outlined.Tune,
+                                accent = accent,
+                                primary = false,
+                                glassOpacity = glassOpacity,
+                                onClick = { onEditProfileTouch(profile) }
+                            )
+                            GlassActionChip(
+                                text = "实体绑定",
+                                icon = Icons.Outlined.SportsEsports,
+                                accent = accent,
+                                primary = false,
+                                glassOpacity = glassOpacity,
+                                onClick = { onEditProfileBindings(profile) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
             GlassSectionCard("稳定性与断线保护", Icons.Outlined.Memory, accent, glassOpacity) {
                 GlassSwitchSettingRow(
                     title = "常驻虚拟手柄",
@@ -431,10 +512,16 @@ fun HandheldSettingsPage(
     accent: Color,
     defaultLaunchHandheld: Boolean,
     globalAutoBackup: Boolean,
+    storageInfo: HandheldStorageInfo,
+    wineVersionLabel: String,
+    installedDrivers: List<HandheldDriverInfo>,
     onVisualConfigChanged: (HandheldVisualConfig) -> Unit,
     onDefaultLaunchChanged: (Boolean) -> Unit,
     onGlobalAutoBackupChanged: (Boolean) -> Unit,
     onOpenSteam: () -> Unit,
+    onOpenContainersSettings: () -> Unit,
+    onOpenLabs: () -> Unit,
+    onOpenGpuTests: () -> Unit,
     onOpenFileManager: () -> Unit,
     onOpenClassicSettings: () -> Unit,
     onOpenClassicLibrary: () -> Unit
@@ -447,7 +534,91 @@ fun HandheldSettingsPage(
         item {
             Column {
                 Text("系统设置", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("实时调整毛玻璃视觉、启动方式、备份与高级工具", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
+                Text("PocketDeck 视觉、存储、驱动与常用工具", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        item {
+            GlassSectionCard("存储空间", Icons.Outlined.Storage, accent, visualConfig.glassOpacity) {
+                val ratio = if (storageInfo.totalBytes > 0L) {
+                    (storageInfo.usedBytes.toFloat() / storageInfo.totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val usedGb = storageInfo.usedBytes / (1024f * 1024f * 1024f)
+                val totalGb = storageInfo.totalBytes / (1024f * 1024f * 1024f)
+                val freeGb = storageInfo.freeBytes / (1024f * 1024f * 1024f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (storageInfo.totalBytes > 0L) {
+                            String.format(java.util.Locale.US, "已用 %.1f GB / %.1f GB", usedGb, totalGb)
+                        } else "正在读取存储信息…",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (storageInfo.totalBytes > 0L) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "可用 %.1f GB", freeGb),
+                            color = accent,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(HandheldGlass.PillShape),
+                    color = if (ratio > 0.90f) Color(0xFFFF8A80) else accent,
+                    trackColor = Color.White.copy(alpha = 0.16f)
+                )
+            }
+        }
+
+        item {
+            GlassSectionCard("运行环境与已安装驱动", Icons.Outlined.Memory, accent, visualConfig.glassOpacity) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("默认 Wine 版本", Modifier.weight(1f), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                    GlassMetaBadge(wineVersionLabel.ifEmpty { "内置" }, visualConfig.glassOpacity)
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                if (installedDrivers.isEmpty()) {
+                    Text(
+                        text = "当前仅使用内置图形驱动。可通过下方「组件与驱动设置」导入 Turnip / Adrenotools 驱动。",
+                        color = Color.White.copy(alpha = 0.65f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    Text(
+                        text = "已安装 ${installedDrivers.size} 个 Adrenotools 驱动",
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    installedDrivers.forEach { drv ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = drv.name.ifEmpty { drv.id },
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (drv.version.isNotEmpty()) {
+                                GlassMetaBadge(drv.version, visualConfig.glassOpacity)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -555,10 +726,18 @@ fun HandheldSettingsPage(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ToolTileButton("Steam", Icons.Outlined.SportsEsports, visualConfig.glassOpacity, Modifier.weight(1f), onOpenSteam)
+                    ToolTileButton("容器预设", Icons.Outlined.Dns, visualConfig.glassOpacity, Modifier.weight(1f), onOpenContainersSettings)
+                    ToolTileButton("实验室", Icons.Outlined.Tune, visualConfig.glassOpacity, Modifier.weight(1f), onOpenLabs)
+                    ToolTileButton("GPU 测试", Icons.Outlined.Speed, visualConfig.glassOpacity, Modifier.weight(1f), onOpenGpuTests)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     ToolTileButton("文件管理", Icons.Outlined.FolderOpen, visualConfig.glassOpacity, Modifier.weight(1f), onOpenFileManager)
                     ToolTileButton(
-                        if (showAdvanced) "收起高级项" else "高级兼容工具",
-                        Icons.Outlined.Tune,
+                        if (showAdvanced) "收起高级兼容" else "高级兼容工具",
+                        Icons.Outlined.Settings,
                         visualConfig.glassOpacity,
                         Modifier.weight(1f)
                     ) { showAdvanced = !showAdvanced }

@@ -25,8 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
@@ -94,7 +96,10 @@ fun HandheldGameDetailSheet(
     onToggleFavorite: () -> Unit,
     onRestoreSnapshot: () -> Unit,
     onOpenClassicLibrary: () -> Unit,
-    onGameSettingsChanged: () -> Unit
+    onGameSettingsChanged: () -> Unit,
+    onChangeCover: () -> Unit = {},
+    onRenameGame: () -> Unit = {},
+    onDeleteGame: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf(GameSheetTab.OVERVIEW) }
@@ -293,12 +298,44 @@ fun HandheldGameDetailSheet(
                                 onClick = onRestoreSnapshot
                             )
                         }
-                        SheetActionRowButton(
-                            icon = Icons.Outlined.Tune,
-                            text = "在经典模式中打开高级编辑",
-                            accent = accent,
-                            onClick = onOpenClassicLibrary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.Image,
+                                text = "更换封面",
+                                accent = accent,
+                                modifier = Modifier.weight(1f),
+                                onClick = onChangeCover
+                            )
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.Edit,
+                                text = "重命名",
+                                accent = accent,
+                                modifier = Modifier.weight(1f),
+                                onClick = onRenameGame
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.Tune,
+                                text = "高级编辑（经典）",
+                                accent = accent,
+                                modifier = Modifier.weight(1f),
+                                onClick = onOpenClassicLibrary
+                            )
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.DeleteOutline,
+                                text = "删除快捷方式",
+                                accent = Color(0xFFFF8A80),
+                                modifier = Modifier.weight(1f),
+                                onClick = onDeleteGame
+                            )
+                        }
                     }
 
                     GameSheetTab.PERFORMANCE -> {

@@ -4,15 +4,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.BatteryState
 import android.hardware.input.InputManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -21,6 +24,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -30,6 +34,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.preference.PreferenceManager
+import com.zhao.pocketdeck.ControlsEditorActivity
+import com.zhao.pocketdeck.ExternalControllerBindingsActivity
 import com.zhao.pocketdeck.MainActivity
 import com.zhao.pocketdeck.R
 import com.zhao.pocketdeck.XServerDisplayActivity
@@ -39,22 +45,31 @@ import com.zhao.pocketdeck.container.Container
 import com.zhao.pocketdeck.container.ContainerManager
 import com.zhao.pocketdeck.container.Shortcut
 import com.zhao.pocketdeck.container.ShortcutPresetManager
+import com.zhao.pocketdeck.contents.AdrenotoolsManager
 import com.zhao.pocketdeck.contents.ContentsManager
 import com.zhao.pocketdeck.core.DefaultVersion
 import com.zhao.pocketdeck.core.FileUtils
 import com.zhao.pocketdeck.core.GameSaveManager
 import com.zhao.pocketdeck.core.OpenGLDriverDefaults
+import com.zhao.pocketdeck.core.StringUtils
 import com.zhao.pocketdeck.core.WineInfo
 import com.zhao.pocketdeck.fexcore.FEXCorePreset
 import com.zhao.pocketdeck.inputcontrols.ExternalController
+import com.zhao.pocketdeck.inputcontrols.InputControlsManager
+import com.zhao.pocketdeck.steam.SteamActivity
 import com.zhao.pocketdeck.stores.StoreInstalls
 import com.zhao.pocketdeck.ui.UiStrings
 import com.zhao.pocketdeck.ui.library.GameStatsLoader
+import com.zhao.pocketdeck.ui.library.LibraryImageCache
+import com.zhao.pocketdeck.ui.settings.ContainersSettingsActivity
+import com.zhao.pocketdeck.ui.settings.GpuTestsActivity
+import com.zhao.pocketdeck.ui.settings.WinlatorLabsActivity
 import com.zhao.pocketdeck.ui.toast.ForegroundActivityTracker
 import com.zhao.pocketdeck.xenvironment.ImageFs
 import com.zhao.pocketdeck.xenvironment.ImageFsInstaller
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,19 +100,44 @@ class HandheldHomeActivity : AppCompatActivity() {
     private val containersState = mutableStateOf<List<HandheldContainerEntry>>(emptyList())
     private val editingContainerState = mutableStateOf<HandheldContainerEntry?>(null)
     private val creatingContainerState = mutableStateOf(false)
+    private val pendingExePathState = mutableStateOf("")
+    private var pendingCoverTarget: HandheldGameEntry? = null
     private val runtimeNeedsInstallState = mutableStateOf(false)
     private val runtimeInstallingState = mutableStateOf(false)
     private val runtimeProgressState = mutableIntStateOf(0)
     private val runtimeErrorState = mutableStateOf<String?>(null)
     private val padsState = mutableStateOf<List<HandheldPadEntry>>(emptyList())
+    private val profilesState = mutableStateOf<List<HandheldProfileEntry>>(emptyList())
     private val controlsConfigState = mutableStateOf(HandheldControlsConfig())
     private val visualConfigState = mutableStateOf(HandheldVisualConfig())
     private val globalAutoBackupState = mutableStateOf(false)
+    private val storageInfoState = mutableStateOf(HandheldStorageInfo())
+    private val wineVersionLabelState = mutableStateOf("")
+    private val installedDriversState = mutableStateOf<List<HandheldDriverInfo>>(emptyList())
     private val filterState = mutableStateOf(HandheldFilter.ALL)
     private val selectedIndexState = mutableIntStateOf(0)
     private val overlayState = mutableStateOf(HandheldOverlay.NONE)
     private val statusState = mutableStateOf(HandheldStatus())
     private val defaultLaunchState = mutableStateOf(true)
+
+    private val pickExeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val winePath = uriToWinePath(uri)
+            if (winePath.isNotEmpty()) {
+                pendingExePathState.value = winePath
+            } else {
+                Toast.makeText(this, "无法解析该文件路径，请手动输入 D:/... 格式", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val pickCoverLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        val target = pendingCoverTarget
+        pendingCoverTarget = null
+        if (uri != null && target != null) {
+            saveCustomCover(target, uri)
+        }
+    }
 
     private val shortcutsByPath = HashMap<String, Shortcut>()
     private val containersById = HashMap<Int, Container>()
@@ -129,16 +169,34 @@ class HandheldHomeActivity : AppCompatActivity() {
             onSelectPage = { page ->
                 activePageState.value = page
                 if (page == HandheldPage.CONTAINERS) loadContainers()
-                if (page == HandheldPage.CONTROLS) refreshStatusAndPads()
+                if (page == HandheldPage.CONTROLS) {
+                    refreshStatusAndPads()
+                    loadProfiles()
+                }
+                if (page == HandheldPage.SETTINGS) loadStorageAndDrivers()
             },
             onSelectFilter = { setFilter(it) },
             onSelectIndex = { idx -> selectedIndexState.intValue = idx },
             onLaunch = { entry -> launchGame(entry) },
             onToggleFavorite = { entry -> toggleFavorite(entry) },
-            onOpenOverlay = { overlay -> overlayState.value = overlay },
+            onOpenOverlay = { overlay ->
+                if (overlay == HandheldOverlay.ADD_GAME) {
+                    pendingExePathState.value = ""
+                    loadContainers()
+                }
+                overlayState.value = overlay
+            },
             onDismissOverlay = { overlayState.value = HandheldOverlay.NONE },
             onRestoreSnapshot = { entry -> restoreLastGoodConfig(entry) },
             onGameSettingsChanged = { loadGames() },
+            onAddGame = { req -> addGameShortcut(req) },
+            onPickExeFile = { runCatching { pickExeLauncher.launch(arrayOf("*/*")) } },
+            onChangeCover = { entry ->
+                pendingCoverTarget = entry
+                runCatching { pickCoverLauncher.launch("image/*") }
+            },
+            onRenameGame = { entry, newName -> renameGameShortcut(entry, newName) },
+            onDeleteGame = { entry -> deleteGameShortcut(entry) },
             onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
             onCreateContainer = { req -> createContainer(req) },
             onEditContainer = { entry ->
@@ -151,6 +209,9 @@ class HandheldHomeActivity : AppCompatActivity() {
             onStartRuntimeInstall = { startRuntimeInstall() },
             onTestRumble = { pad -> testPadRumble(pad) },
             onControlsConfigChanged = { cfg -> saveControlsConfig(cfg) },
+            onCreateProfile = { name -> createProfile(name) },
+            onEditProfileTouch = { profile -> openProfileTouchEditor(profile) },
+            onEditProfileBindings = { profile -> openProfileBindings(profile) },
             onVisualConfigChanged = { cfg -> saveVisualConfig(cfg) },
             onDefaultLaunchChanged = { enabled ->
                 defaultLaunchState.value = enabled
@@ -160,11 +221,14 @@ class HandheldHomeActivity : AppCompatActivity() {
                 globalAutoBackupState.value = enabled
                 prefs.edit().putBoolean(GameSaveManager.PREF_ALL_SHORTCUTS, enabled).apply()
             },
+            onOpenSteam = { startActivity(Intent(this, SteamActivity::class.java)) },
+            onOpenContainersSettings = { startActivity(Intent(this, ContainersSettingsActivity::class.java)) },
+            onOpenLabs = { startActivity(Intent(this, WinlatorLabsActivity::class.java)) },
+            onOpenGpuTests = { startActivity(Intent(this, GpuTestsActivity::class.java)) },
+            onOpenFileManager = { openClassic(R.id.main_menu_file_manager) },
             onOpenClassicLibrary = { openClassic(R.id.main_menu_shortcuts) },
             onOpenClassicContainers = { openClassic(R.id.main_menu_containers) },
             onOpenClassicControls = { openClassic(R.id.main_menu_input_controls) },
-            onOpenSteam = { openClassic(R.id.main_menu_steam) },
-            onOpenFileManager = { openClassic(R.id.main_menu_file_manager) },
             onOpenClassicSettings = { openClassic(R.id.main_menu_settings) }
         )
 
@@ -186,14 +250,19 @@ class HandheldHomeActivity : AppCompatActivity() {
                     containers = containersState.value,
                     editingContainer = editingContainerState.value,
                     creatingContainer = creatingContainerState.value,
+                    pendingExePath = pendingExePathState.value,
                     runtimeNeedsInstall = runtimeNeedsInstallState.value,
                     runtimeInstalling = runtimeInstallingState.value,
                     runtimeProgress = runtimeProgressState.intValue,
                     runtimeError = runtimeErrorState.value,
                     pads = padsState.value,
+                    profiles = profilesState.value,
                     controlsConfig = controlsConfigState.value,
                     visualConfig = visualConfigState.value,
                     globalAutoBackup = globalAutoBackupState.value,
+                    storageInfo = storageInfoState.value,
+                    wineVersionLabel = wineVersionLabelState.value,
+                    installedDrivers = installedDriversState.value,
                     overlay = overlayState.value,
                     status = statusState.value,
                     defaultLaunchHandheld = defaultLaunchState.value,
@@ -206,6 +275,8 @@ class HandheldHomeActivity : AppCompatActivity() {
         refreshStatusAndPads()
         loadGames()
         loadContainers()
+        loadProfiles()
+        loadStorageAndDrivers()
     }
 
     private fun loadPrefs() {
@@ -254,6 +325,8 @@ class HandheldHomeActivity : AppCompatActivity() {
         refreshStatusAndPads()
         loadGames()
         loadContainers()
+        loadProfiles()
+        loadStorageAndDrivers()
         mainHandler.removeCallbacks(statusRunnable)
         mainHandler.postDelayed(statusRunnable, STATUS_REFRESH_MS)
     }
@@ -619,7 +692,11 @@ class HandheldHomeActivity : AppCompatActivity() {
         val next = pages[(activePageState.value.ordinal + delta + pages.size) % pages.size]
         activePageState.value = next
         if (next == HandheldPage.CONTAINERS) loadContainers()
-        if (next == HandheldPage.CONTROLS) refreshStatusAndPads()
+        if (next == HandheldPage.CONTROLS) {
+            refreshStatusAndPads()
+            loadProfiles()
+        }
+        if (next == HandheldPage.SETTINGS) loadStorageAndDrivers()
     }
 
     private fun selectedGame(): HandheldGameEntry? {
@@ -670,6 +747,231 @@ class HandheldHomeActivity : AppCompatActivity() {
         }
         overlayState.value = HandheldOverlay.NONE
         loadGames()
+    }
+
+    private fun uriToWinePath(uri: Uri): String {
+        val docId = runCatching {
+            android.provider.DocumentsContract.getDocumentId(uri)
+        }.getOrNull() ?: return ""
+        val parts = docId.split(":", limit = 2)
+        if (parts.size != 2) return ""
+        val vol = parts[0]
+        val rel = parts[1].replace('\\', '/')
+        if (vol.equals("primary", ignoreCase = true)) {
+            val prefix = "Download/"
+            return if (rel.startsWith(prefix, ignoreCase = true)) {
+                "D:/" + rel.substring(prefix.length)
+            } else {
+                "Z:/storage/emulated/0/" + rel
+            }
+        }
+        return if (rel.startsWith("/")) "Z:$rel" else ""
+    }
+
+    private fun addGameShortcut(req: HandheldAddGameRequest) {
+        val container = containersById[req.containerId] ?: return
+        LOADER.execute {
+            try {
+                val desktopDir = container.desktopDir
+                if (!desktopDir.exists()) desktopDir.mkdirs()
+                val safeBase = req.name
+                    .replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_")
+                    .trim()
+                    .ifEmpty { "Game" }
+                var file = File(desktopDir, "$safeBase.desktop")
+                var idx = 2
+                while (file.exists()) {
+                    file = File(desktopDir, "${safeBase}_$idx.desktop")
+                    idx++
+                }
+                val exeName = req.exePath.substringAfterLast('/').substringAfterLast('\\')
+                val escapedPath = StringUtils.escapeDOSPath(req.exePath)
+                val useDisplayX = if (req.renderer == "displayx") "1" else "0"
+                val rendererNative = if (req.renderer == "egl") "1" else "0"
+                val content = buildString {
+                    append("[Desktop Entry]\n")
+                    append("Name=").append(req.name).append('\n')
+                    append("Exec=env wine ").append(escapedPath).append('\n')
+                    append("Type=Application\n")
+                    append("StartupWMClass=").append(exeName).append('\n')
+                    append("\n[Extra Data]\n")
+                    append("rendererNative=").append(rendererNative).append('\n')
+                    append("useDisplayX=").append(useDisplayX).append('\n')
+                }
+                file.writeText(content)
+                mainHandler.post {
+                    overlayState.value = HandheldOverlay.NONE
+                    pendingExePathState.value = ""
+                    Toast.makeText(this, "已添加 ${req.name}", Toast.LENGTH_SHORT).show()
+                    loadGames()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    Toast.makeText(this, "添加失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun saveCustomCover(entry: HandheldGameEntry, uri: Uri) {
+        val appContext = applicationContext
+        LOADER.execute {
+            try {
+                val input = appContext.contentResolver.openInputStream(uri) ?: return@execute
+                val bmp = input.use { BitmapFactory.decodeStream(it) } ?: return@execute
+                val coversDir = File(Environment.getExternalStorageDirectory(), "Winlator/covers")
+                if (!coversDir.exists()) coversDir.mkdirs()
+                val baseName = FileUtils.getBasename(entry.shortcutPath)
+                val outFile = File(coversDir, "$baseName.png")
+                FileOutputStream(outFile).use { fos ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                LibraryImageCache.notifyArtworkChanged()
+                mainHandler.post {
+                    Toast.makeText(this, "已更新封面", Toast.LENGTH_SHORT).show()
+                    loadGames()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    Toast.makeText(this, "更换封面失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun renameGameShortcut(entry: HandheldGameEntry, newName: String) {
+        LOADER.execute {
+            try {
+                val file = File(entry.shortcutPath)
+                if (!file.isFile) return@execute
+                val lines = file.readLines()
+                var section = ""
+                var updatedName = false
+                val out = lines.map { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                        section = trimmed.substring(1, trimmed.length - 1)
+                        line
+                    } else if (section == "Desktop Entry" && trimmed.startsWith("Name=")) {
+                        updatedName = true
+                        "Name=$newName"
+                    } else if (section == "Extra Data" && trimmed.startsWith("storeDisplayName=")) {
+                        "storeDisplayName=$newName"
+                    } else {
+                        line
+                    }
+                }.toMutableList()
+                if (!updatedName) {
+                    val idx = out.indexOfFirst { it.trim() == "[Desktop Entry]" }
+                    if (idx >= 0) out.add(idx + 1, "Name=$newName")
+                }
+                file.writeText(out.joinToString("\n") + "\n")
+                mainHandler.post {
+                    overlayState.value = HandheldOverlay.GAME_ACTIONS
+                    Toast.makeText(this, "已重命名为 $newName", Toast.LENGTH_SHORT).show()
+                    loadGames()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    Toast.makeText(this, "重命名失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun deleteGameShortcut(entry: HandheldGameEntry) {
+        LOADER.execute {
+            val file = File(entry.shortcutPath)
+            val deleted = file.isFile && file.delete()
+            mainHandler.post {
+                overlayState.value = HandheldOverlay.NONE
+                if (deleted) {
+                    Toast.makeText(this, "已删除快捷方式", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "删除快捷方式失败", Toast.LENGTH_SHORT).show()
+                }
+                loadGames()
+            }
+        }
+    }
+
+    private fun loadProfiles() {
+        val appContext = applicationContext
+        LOADER.execute {
+            val list = runCatching {
+                InputControlsManager(appContext).getProfiles(true).map { p ->
+                    HandheldProfileEntry(
+                        id = p.id,
+                        name = p.name ?: "Profile ${p.id}",
+                        elementCount = runCatching { p.elements.size }.getOrDefault(0)
+                    )
+                }
+            }.getOrDefault(emptyList())
+            mainHandler.post { profilesState.value = list }
+        }
+    }
+
+    private fun createProfile(name: String) {
+        val appContext = applicationContext
+        LOADER.execute {
+            val created = runCatching { InputControlsManager(appContext).createProfile(name) }.getOrNull()
+            mainHandler.post {
+                overlayState.value = HandheldOverlay.NONE
+                if (created != null) {
+                    Toast.makeText(this, "已创建方案 $name", Toast.LENGTH_SHORT).show()
+                    loadProfiles()
+                } else {
+                    Toast.makeText(this, "创建方案失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun openProfileTouchEditor(profile: HandheldProfileEntry) {
+        startActivity(
+            Intent(this, ControlsEditorActivity::class.java)
+                .putExtra("profile_id", profile.id)
+        )
+    }
+
+    private fun openProfileBindings(profile: HandheldProfileEntry) {
+        val pad = padsState.value.firstOrNull()
+        val intent = Intent(this, ExternalControllerBindingsActivity::class.java)
+            .putExtra("profile_id", profile.id)
+        if (pad != null) {
+            intent.putExtra("controller_id", pad.descriptor)
+        }
+        startActivity(intent)
+    }
+
+    private fun loadStorageAndDrivers() {
+        val appContext = applicationContext
+        LOADER.execute {
+            val storage = runCatching {
+                val stat = StatFs(Environment.getExternalStorageDirectory().path)
+                val total = stat.totalBytes
+                val free = stat.availableBytes
+                HandheldStorageInfo(usedBytes = (total - free).coerceAtLeast(0L), totalBytes = total, freeBytes = free)
+            }.getOrDefault(HandheldStorageInfo())
+
+            val drivers = runCatching {
+                val mgr = AdrenotoolsManager(appContext)
+                mgr.enumarateInstalledDrivers().map { id ->
+                    HandheldDriverInfo(
+                        id = id,
+                        name = mgr.getDriverName(id) ?: id,
+                        version = mgr.getDriverVersion(id) ?: ""
+                    )
+                }
+            }.getOrDefault(emptyList())
+
+            val wineLabel = runCatching { WineInfo.MAIN_WINE_VERSION.identifier() }.getOrDefault("")
+            mainHandler.post {
+                storageInfoState.value = storage
+                installedDriversState.value = drivers
+                wineVersionLabelState.value = wineLabel
+            }
+        }
     }
 
     private fun openClassic(menuItemId: Int) {
