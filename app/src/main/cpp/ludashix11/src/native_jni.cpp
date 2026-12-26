@@ -70,7 +70,7 @@ struct WindowListener {
     }
 };
 }
-#define JNI_NAME(name) Java_com_winlator_cmod_widget_NativeX11View_##name
+#define JNI_NAME(name) Java_com_zhao_pocketdeck_widget_NativeX11View_##name
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeWindowListener)(JNIEnv* env, jclass, jlong handle, jobject view) {
     auto server = session(handle); if (!server) return;
     auto listener = std::make_shared<WindowListener>();

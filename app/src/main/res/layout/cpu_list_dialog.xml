@@ -14,7 +14,7 @@
         android:background="#1A3A5C"
         android:layout_marginBottom="10dp" />
 
-    <com.winlator.cmod.widget.CPUListView
+    <com.zhao.pocketdeck.widget.CPUListView
         android:id="@+id/CPUListView"
         android:layout_width="360dp"
         android:layout_height="wrap_content"

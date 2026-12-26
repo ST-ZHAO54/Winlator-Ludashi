@@ -1,0 +1,643 @@
+package com.zhao.pocketdeck.ui.handheld
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.BitmapFactory
+import android.hardware.BatteryState
+import android.hardware.input.InputManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.preference.PreferenceManager
+import com.zhao.pocketdeck.MainActivity
+import com.zhao.pocketdeck.R
+import com.zhao.pocketdeck.XServerDisplayActivity
+import com.zhao.pocketdeck.XrActivity
+import com.zhao.pocketdeck.container.Container
+import com.zhao.pocketdeck.container.ContainerManager
+import com.zhao.pocketdeck.container.Shortcut
+import com.zhao.pocketdeck.container.ShortcutPresetManager
+import com.zhao.pocketdeck.core.FileUtils
+import com.zhao.pocketdeck.core.GameSaveManager
+import com.zhao.pocketdeck.inputcontrols.ExternalController
+import com.zhao.pocketdeck.stores.StoreInstalls
+import com.zhao.pocketdeck.ui.UiStrings
+import com.zhao.pocketdeck.ui.library.GameStatsLoader
+import com.zhao.pocketdeck.ui.toast.ForegroundActivityTracker
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.abs
+
+/**
+ * Unified single-shell glassmorphic handheld OS host.
+ * Hosts Library, Containers, Controls, Settings, and the tabbed Game Detail Sheet
+ * (Overview / Performance / Saves) under one shared blurred-cover backdrop.
+ */
+class HandheldHomeActivity : AppCompatActivity() {
+
+    companion object {
+        const val PREF_HANDHELD_MODE_DEFAULT = "handheld_mode_default"
+        private const val STICK_DEADZONE = 0.55f
+        private const val STICK_REPEAT_MS = 230L
+        private const val STATUS_REFRESH_MS = 10_000L
+        private val LOADER = Executors.newSingleThreadExecutor()
+    }
+
+    private lateinit var prefs: SharedPreferences
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val activePageState = mutableStateOf(HandheldPage.LIBRARY)
+    private val loadingState = mutableStateOf(true)
+    private val allGamesState = mutableStateOf<List<HandheldGameEntry>>(emptyList())
+    private val containersState = mutableStateOf<List<HandheldContainerEntry>>(emptyList())
+    private val padsState = mutableStateOf<List<HandheldPadEntry>>(emptyList())
+    private val controlsConfigState = mutableStateOf(HandheldControlsConfig())
+    private val visualConfigState = mutableStateOf(HandheldVisualConfig())
+    private val globalAutoBackupState = mutableStateOf(false)
+    private val filterState = mutableStateOf(HandheldFilter.ALL)
+    private val selectedIndexState = mutableIntStateOf(0)
+    private val overlayState = mutableStateOf(HandheldOverlay.NONE)
+    private val statusState = mutableStateOf(HandheldStatus())
+    private val defaultLaunchState = mutableStateOf(true)
+
+    private val shortcutsByPath = HashMap<String, Shortcut>()
+    private val containersById = HashMap<Int, Container>()
+    private var lastStickMoveMs = 0L
+    private var lastStickDir = 0
+    private var inputManager: InputManager? = null
+    private var deviceListener: InputManager.InputDeviceListener? = null
+
+    private val statusRunnable = object : Runnable {
+        override fun run() {
+            refreshStatusAndPads()
+            mainHandler.postDelayed(this, STATUS_REFRESH_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        loadPrefs()
+
+        UiStrings.install(this)
+        ForegroundActivityTracker.install(application)
+        applyEdgeToEdgeFullscreen()
+
+        inputManager = getSystemService(Context.INPUT_SERVICE) as? InputManager
+        registerDeviceListener()
+
+        val actions = HandheldActions(
+            onSelectPage = { page ->
+                activePageState.value = page
+                if (page == HandheldPage.CONTAINERS) loadContainers()
+                if (page == HandheldPage.CONTROLS) refreshStatusAndPads()
+            },
+            onSelectFilter = { setFilter(it) },
+            onSelectIndex = { idx -> selectedIndexState.intValue = idx },
+            onLaunch = { entry -> launchGame(entry) },
+            onToggleFavorite = { entry -> toggleFavorite(entry) },
+            onOpenOverlay = { overlay -> overlayState.value = overlay },
+            onDismissOverlay = { overlayState.value = HandheldOverlay.NONE },
+            onRestoreSnapshot = { entry -> restoreLastGoodConfig(entry) },
+            onGameSettingsChanged = { loadGames() },
+            onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
+            onDuplicateContainer = { entry -> duplicateContainer(entry) },
+            onDeleteContainer = { entry -> deleteContainer(entry) },
+            onTestRumble = { pad -> testPadRumble(pad) },
+            onControlsConfigChanged = { cfg -> saveControlsConfig(cfg) },
+            onVisualConfigChanged = { cfg -> saveVisualConfig(cfg) },
+            onDefaultLaunchChanged = { enabled ->
+                defaultLaunchState.value = enabled
+                prefs.edit().putBoolean(PREF_HANDHELD_MODE_DEFAULT, enabled).apply()
+            },
+            onGlobalAutoBackupChanged = { enabled ->
+                globalAutoBackupState.value = enabled
+                prefs.edit().putBoolean(GameSaveManager.PREF_ALL_SHORTCUTS, enabled).apply()
+            },
+            onOpenClassicLibrary = { openClassic(R.id.main_menu_shortcuts) },
+            onOpenClassicContainers = { openClassic(R.id.main_menu_containers) },
+            onOpenClassicControls = { openClassic(R.id.main_menu_input_controls) },
+            onOpenSteam = { openClassic(R.id.main_menu_steam) },
+            onOpenFileManager = { openClassic(R.id.main_menu_file_manager) },
+            onOpenClassicSettings = { openClassic(R.id.main_menu_settings) }
+        )
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val all = allGamesState.value
+                val filter = filterState.value
+                val filtered = filterGames(all, filter)
+                val safeIdx = selectedIndexState.intValue.coerceIn(0, (filtered.size - 1).coerceAtLeast(0))
+                val selectedShortcut = filtered.getOrNull(safeIdx)?.let { shortcutsByPath[it.shortcutPath] }
+                HandheldHomeScreen(
+                    loading = loadingState.value,
+                    activePage = activePageState.value,
+                    allGames = all,
+                    filteredGames = filtered,
+                    filter = filter,
+                    selectedIndex = safeIdx,
+                    selectedShortcut = selectedShortcut,
+                    containers = containersState.value,
+                    pads = padsState.value,
+                    controlsConfig = controlsConfigState.value,
+                    visualConfig = visualConfigState.value,
+                    globalAutoBackup = globalAutoBackupState.value,
+                    overlay = overlayState.value,
+                    status = statusState.value,
+                    defaultLaunchHandheld = defaultLaunchState.value,
+                    actions = actions
+                )
+            }
+        }
+
+        refreshStatusAndPads()
+        loadGames()
+        loadContainers()
+    }
+
+    private fun loadPrefs() {
+        defaultLaunchState.value = prefs.getBoolean(PREF_HANDHELD_MODE_DEFAULT, true)
+        globalAutoBackupState.value = prefs.getBoolean(GameSaveManager.PREF_ALL_SHORTCUTS, false)
+        visualConfigState.value = HandheldVisualConfig(
+            accentPreset = prefs.getString(HandheldVisualConfig.PREF_ACCENT, HandheldVisualConfig.ACCENT_AUTO)
+                ?: HandheldVisualConfig.ACCENT_AUTO,
+            blurLevel = prefs.getInt(HandheldVisualConfig.PREF_BLUR_LEVEL, 1).coerceIn(0, 2),
+            glassOpacity = prefs.getFloat(HandheldVisualConfig.PREF_GLASS_OPACITY, 0.56f).coerceIn(0.35f, 0.85f)
+        )
+    }
+
+    private fun saveVisualConfig(cfg: HandheldVisualConfig) {
+        val clamped = cfg.copy(
+            blurLevel = cfg.blurLevel.coerceIn(0, 2),
+            glassOpacity = cfg.glassOpacity.coerceIn(0.35f, 0.85f)
+        )
+        visualConfigState.value = clamped
+        prefs.edit()
+            .putString(HandheldVisualConfig.PREF_ACCENT, clamped.accentPreset)
+            .putInt(HandheldVisualConfig.PREF_BLUR_LEVEL, clamped.blurLevel)
+            .putFloat(HandheldVisualConfig.PREF_GLASS_OPACITY, clamped.glassOpacity)
+            .apply()
+    }
+
+    private fun saveControlsConfig(cfg: HandheldControlsConfig) {
+        controlsConfigState.value = cfg
+        LOADER.execute {
+            runCatching {
+                val cm = ContainerManager(applicationContext)
+                for (container in cm.containers) {
+                    container.putExtra("alwaysOnVirtualGamepad", if (cfg.alwaysOnVirtual) "1" else "0")
+                    container.putExtra("autoPauseOnPadDisconnect", if (cfg.autoPauseDisconnect) "1" else "0")
+                    container.putExtra("controllerDisconnectDebounceMs", cfg.disconnectDebounceMs.toString())
+                    container.saveData()
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyEdgeToEdgeFullscreen()
+        loadPrefs()
+        refreshStatusAndPads()
+        loadGames()
+        loadContainers()
+        mainHandler.removeCallbacks(statusRunnable)
+        mainHandler.postDelayed(statusRunnable, STATUS_REFRESH_MS)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(statusRunnable)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(statusRunnable)
+        deviceListener?.let { inputManager?.unregisterInputDeviceListener(it) }
+        deviceListener = null
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyEdgeToEdgeFullscreen()
+    }
+
+    private fun applyEdgeToEdgeFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun registerDeviceListener() {
+        val im = inputManager ?: return
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) = refreshStatusAndPads()
+            override fun onInputDeviceRemoved(deviceId: Int) = refreshStatusAndPads()
+            override fun onInputDeviceChanged(deviceId: Int) = refreshStatusAndPads()
+        }
+        deviceListener = listener
+        im.registerInputDeviceListener(listener, mainHandler)
+    }
+
+    private fun refreshStatusAndPads() {
+        val clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        var battPct = -1
+        var charging = false
+        runCatching {
+            val batt = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (batt != null) {
+                val level = batt.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = batt.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                if (level >= 0) battPct = (level * 100f / scale).toInt().coerceIn(0, 100)
+                val status = batt.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            }
+        }
+        val padList = ArrayList<HandheldPadEntry>()
+        val seenDescriptors = HashSet<String>()
+        runCatching {
+            for (id in InputDevice.getDeviceIds()) {
+                val dev = InputDevice.getDevice(id) ?: continue
+                if (!ExternalController.isGameController(dev)) continue
+                val desc = dev.descriptor ?: id.toString()
+                if (!seenDescriptors.add(desc)) continue
+                var padBatt = -1
+                var padCharging = false
+                var hasVib = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        val bs = dev.batteryState
+                        if (bs.isPresent) {
+                            val cap = bs.capacity
+                            if (!cap.isNaN() && cap >= 0f) {
+                                padBatt = (cap * 100f).toInt().coerceIn(0, 100)
+                            }
+                            padCharging = bs.status == BatteryState.STATUS_CHARGING ||
+                                bs.status == BatteryState.STATUS_FULL
+                        }
+                    }
+                    runCatching {
+                        hasVib = dev.vibrator.hasVibrator()
+                    }
+                }
+                padList.add(
+                    HandheldPadEntry(
+                        deviceId = id,
+                        name = dev.name ?: "Controller",
+                        descriptor = desc,
+                        batteryPercent = padBatt,
+                        batteryCharging = padCharging,
+                        hasVibrator = hasVib
+                    )
+                )
+            }
+        }
+        padsState.value = padList
+        statusState.value = HandheldStatus(
+            clockText = clock,
+            batteryPercent = battPct,
+            batteryCharging = charging,
+            connectedPads = padList.size
+        )
+    }
+
+    private fun testPadRumble(pad: HandheldPadEntry) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        runCatching {
+            val dev = InputDevice.getDevice(pad.deviceId) ?: return
+            val vib: Vibrator = dev.vibrator
+            if (vib.hasVibrator()) {
+                vib.vibrate(VibrationEffect.createOneShot(260L, 200))
+            }
+        }
+    }
+
+    private fun loadContainers() {
+        val appContext = applicationContext
+        LOADER.execute {
+            val cm = ContainerManager(appContext)
+            val list = cm.containers
+            val map = HashMap<Int, Container>()
+            val entries = list.map { c ->
+                map[c.id] = c
+                HandheldContainerEntry(
+                    id = c.id,
+                    name = c.name ?: "Container ${c.id}",
+                    wineVersion = c.wineVersion ?: "",
+                    screenSize = c.screenSize ?: "",
+                    graphicsDriver = c.graphicsDriver ?: "",
+                    dxWrapper = c.dxWrapper ?: "",
+                    cpuList = c.getCPUList(true) ?: ""
+                )
+            }
+            val firstContainer = list.firstOrNull()
+            val ctrlCfg = if (firstContainer != null) {
+                HandheldControlsConfig(
+                    alwaysOnVirtual = "1" == firstContainer.getExtra("alwaysOnVirtualGamepad", "0"),
+                    autoPauseDisconnect = "1" == firstContainer.getExtra("autoPauseOnPadDisconnect", "0"),
+                    disconnectDebounceMs = firstContainer.getExtra("controllerDisconnectDebounceMs", "400").toIntOrNull() ?: 400
+                )
+            } else controlsConfigState.value
+
+            mainHandler.post {
+                containersById.clear()
+                containersById.putAll(map)
+                containersState.value = entries
+                controlsConfigState.value = ctrlCfg
+            }
+        }
+    }
+
+    private fun launchContainerDesktop(entry: HandheldContainerEntry) {
+        if (!XrActivity.isEnabled(this)) {
+            startActivity(Intent(this, XServerDisplayActivity::class.java).putExtra("container_id", entry.id))
+        } else {
+            XrActivity.openIntent(this, entry.id, null)
+        }
+    }
+
+    private fun duplicateContainer(entry: HandheldContainerEntry) {
+        val container = containersById[entry.id] ?: return
+        ContainerManager(applicationContext).duplicateContainerAsync(container) {
+            mainHandler.post {
+                Toast.makeText(this, "已复制容器 ${entry.name}", Toast.LENGTH_SHORT).show()
+                loadContainers()
+            }
+        }
+    }
+
+    private fun deleteContainer(entry: HandheldContainerEntry) {
+        val container = containersById[entry.id] ?: return
+        ContainerManager(applicationContext).removeContainerAsync(container) {
+            mainHandler.post {
+                loadContainers()
+                loadGames()
+            }
+        }
+    }
+
+    private fun loadGames() {
+        val appContext = applicationContext
+        LOADER.execute {
+            val rawShortcuts = runCatching { ContainerManager(appContext).loadShortcuts() }
+                .getOrDefault(ArrayList())
+            rawShortcuts.removeIf { it == null || it.file == null || it.file.name.isEmpty() }
+            rawShortcuts.removeIf { !StoreInstalls.isPublishedShortcut(appContext, it) }
+
+            val defaultIcon = BitmapFactory.decodeResource(appContext.resources, R.drawable.icon_wine)
+            val root = File(Environment.getExternalStorageDirectory(), "Winlator")
+            val iconsDir = File(root, "icons")
+            val coversDir = File(root, "covers")
+            val bannersDir = File(root, "banners")
+
+            val map = HashMap<String, Shortcut>()
+            val entries = rawShortcuts.map { s ->
+                map[s.file.path] = s
+                val baseName = FileUtils.getBasename(s.file.path)
+                val userIcon = File(iconsDir, "$baseName.user.png")
+                val autoIcon = File(iconsDir, "$baseName.png")
+                val cover = File(coversDir, "$baseName.png")
+                val banner = File(bannersDir, "$baseName.png")
+                val stats = runCatching { GameStatsLoader.load(appContext, s) }.getOrNull()
+                val renderer = when {
+                    s.useDisplayX -> "DisplayX"
+                    s.rendererNative -> "EGL"
+                    else -> "Vulkan"
+                }
+                HandheldGameEntry(
+                    shortcutPath = s.file.path,
+                    name = s.name ?: baseName,
+                    containerName = s.container?.name ?: "",
+                    containerId = s.container?.id ?: 0,
+                    coverPath = cover.path.takeIf { cover.isFile },
+                    bannerPath = banner.path.takeIf { banner.isFile },
+                    iconPath = when {
+                        userIcon.isFile -> userIcon.path
+                        autoIcon.isFile -> autoIcon.path
+                        else -> null
+                    },
+                    fallbackIcon = s.icon ?: defaultIcon,
+                    favorite = "1" == s.getExtra("favorite", "0"),
+                    lastRunAt = stats?.lastPlayedMillis ?: 0L,
+                    playtimeMillis = stats?.playtimeMillis ?: 0L,
+                    rendererLabel = renderer,
+                    wineVersion = s.container?.wineVersion ?: "",
+                    hasLastGoodSnapshot = ShortcutPresetManager.hasLastGoodSnapshot(s)
+                )
+            }.sortedWith(compareByDescending<HandheldGameEntry> { it.lastRunAt }.thenBy { it.name.lowercase(Locale.ROOT) })
+
+            mainHandler.post {
+                shortcutsByPath.clear()
+                shortcutsByPath.putAll(map)
+                allGamesState.value = entries
+                val filtered = filterGames(entries, filterState.value)
+                if (selectedIndexState.intValue >= filtered.size) {
+                    selectedIndexState.intValue = (filtered.size - 1).coerceAtLeast(0)
+                }
+                loadingState.value = false
+            }
+        }
+    }
+
+    private fun filterGames(all: List<HandheldGameEntry>, filter: HandheldFilter): List<HandheldGameEntry> =
+        when (filter) {
+            HandheldFilter.ALL -> all
+            HandheldFilter.RECENT -> all.filter { it.lastRunAt > 0L }.sortedByDescending { it.lastRunAt }
+            HandheldFilter.FAVORITES -> all.filter { it.favorite }
+        }
+
+    private fun setFilter(next: HandheldFilter) {
+        if (filterState.value == next) return
+        filterState.value = next
+        selectedIndexState.intValue = 0
+    }
+
+    private fun moveSelection(delta: Int) {
+        val list = filterGames(allGamesState.value, filterState.value)
+        if (list.isEmpty()) return
+        selectedIndexState.intValue = (selectedIndexState.intValue + delta).coerceIn(0, list.lastIndex)
+    }
+
+    private fun cyclePage(delta: Int) {
+        val pages = HandheldPage.values()
+        val next = pages[(activePageState.value.ordinal + delta + pages.size) % pages.size]
+        activePageState.value = next
+        if (next == HandheldPage.CONTAINERS) loadContainers()
+        if (next == HandheldPage.CONTROLS) refreshStatusAndPads()
+    }
+
+    private fun selectedGame(): HandheldGameEntry? {
+        val list = filterGames(allGamesState.value, filterState.value)
+        if (list.isEmpty()) return null
+        return list.getOrNull(selectedIndexState.intValue.coerceIn(0, list.lastIndex))
+    }
+
+    private fun launchGame(entry: HandheldGameEntry) {
+        val shortcut = shortcutsByPath[entry.shortcutPath] ?: return
+        val container = shortcut.container ?: return
+        shortcut.putExtra("lastRunAt", System.currentTimeMillis().toString())
+        shortcut.saveData()
+        if (!XrActivity.isEnabled(this)) {
+            val intent = Intent(this, XServerDisplayActivity::class.java).apply {
+                putExtra("container_id", container.id)
+                putExtra("shortcut_path", shortcut.file.path)
+                putExtra("shortcut_name", shortcut.name)
+                putExtra("disableXinput", shortcut.getExtra("disableXinput", "0"))
+                putExtra("native_rendering", shortcut.rendererNative)
+            }
+            startActivity(intent)
+        } else {
+            XrActivity.openIntent(this, container.id, shortcut.file.path)
+        }
+    }
+
+    private fun toggleFavorite(entry: HandheldGameEntry) {
+        val shortcut = shortcutsByPath[entry.shortcutPath] ?: return
+        val nextFav = !entry.favorite
+        shortcut.putExtra("favorite", if (nextFav) "1" else "0")
+        shortcut.saveData()
+        allGamesState.value = allGamesState.value.map {
+            if (it.shortcutPath == entry.shortcutPath) it.copy(favorite = nextFav) else it
+        }
+        val filtered = filterGames(allGamesState.value, filterState.value)
+        if (selectedIndexState.intValue >= filtered.size) {
+            selectedIndexState.intValue = (filtered.size - 1).coerceAtLeast(0)
+        }
+    }
+
+    private fun restoreLastGoodConfig(entry: HandheldGameEntry) {
+        val shortcut = shortcutsByPath[entry.shortcutPath] ?: return
+        val snap = ShortcutPresetManager.getLastGoodSnapshot(shortcut)
+        if (snap.isNotEmpty()) {
+            ShortcutPresetManager.apply(shortcut, snap, ShortcutPresetManager.allGroups())
+            Toast.makeText(this, getString(R.string.handheld_snapshot_restored), Toast.LENGTH_SHORT).show()
+        }
+        overlayState.value = HandheldOverlay.NONE
+        loadGames()
+    }
+
+    private fun openClassic(menuItemId: Int) {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            putExtra("force_classic_ui", true)
+            putExtra("selected_menu_item_id", menuItemId)
+        })
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val currentOverlay = overlayState.value
+            val currentPage = activePageState.value
+            val isRepeat = event.repeatCount > 0
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_L1 -> {
+                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE) {
+                        cyclePage(-1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_R1 -> {
+                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE) {
+                        cyclePage(1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
+                        moveSelection(-1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
+                        moveSelection(1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
+                        selectedGame()?.let(::launchGame)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_X -> {
+                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
+                        selectedGame()?.let(::toggleFavorite)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_Y -> {
+                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY && selectedGame() != null) {
+                        overlayState.value = HandheldOverlay.GAME_ACTIONS
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+                    if (!isRepeat) {
+                        if (currentOverlay != HandheldOverlay.NONE) {
+                            overlayState.value = HandheldOverlay.NONE
+                        } else if (currentPage != HandheldPage.LIBRARY) {
+                            activePageState.value = HandheldPage.LIBRARY
+                        }
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val src = event.source
+        val isJoystick = (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        if (isJoystick && overlayState.value == HandheldOverlay.NONE && activePageState.value == HandheldPage.LIBRARY) {
+            val axisX = event.getAxisValue(MotionEvent.AXIS_X)
+            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val combined = if (abs(hatX) > abs(axisX)) hatX else axisX
+            val dir = when {
+                combined > STICK_DEADZONE -> 1
+                combined < -STICK_DEADZONE -> -1
+                else -> 0
+            }
+            if (dir == 0) {
+                lastStickDir = 0
+                return super.dispatchGenericMotionEvent(event)
+            }
+            val now = SystemClock.uptimeMillis()
+            if (dir != lastStickDir || now - lastStickMoveMs >= STICK_REPEAT_MS) {
+                lastStickDir = dir
+                lastStickMoveMs = now
+                moveSelection(dir)
+            }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+}

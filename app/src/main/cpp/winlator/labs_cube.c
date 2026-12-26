@@ -38,7 +38,7 @@ static int cube_sort_double(const void *a, const void *b) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_winlator_cmod_core_GPUInformation_runGpuCubeBenchmark(
+Java_com_zhao_pocketdeck_core_GPUInformation_runGpuCubeBenchmark(
         JNIEnv *env, jclass unused, jstring driverName, jobject context, jobject reporter) {
     char output[320] = "ERROR\tUnable to initialize 3D test";
     const char *error = "Initializing Vulkan";

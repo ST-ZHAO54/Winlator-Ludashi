@@ -13,7 +13,7 @@ from test_wire import Client
 
 
 def java_extensions():
-    source = Path(__file__).resolve().parents[3] / "java/com/winlator/cmod/xserver"
+    source = Path(__file__).resolve().parents[3] / "java/com/zhao/pocketdeck/xserver"
     setup = re.search(r"private void setupExtensions\(\)\s*\{([^}]+)\}", (source / "XServer.java").read_text())
     classes = re.findall(r"new (\w+Extension)\(", setup[1])
     names = set()

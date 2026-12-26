@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.winlator.cmod.ui.theme.IngameSidebarThemeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.zhao.pocketdeck.ui.theme.IngameSidebarThemeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/IngameSidebarRoot"
     android:layout_width="match_parent"
@@ -27,7 +27,7 @@
         android:elevation="14dp"
         android:translationZ="14dp">
 
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemGraphics"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -41,9 +41,9 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/ic_sidebar_gpu"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemScreen"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -58,10 +58,10 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/ic_sidebar_effects"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
     
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemInput"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -76,9 +76,9 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/icon_mouse"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemFPS"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -93,9 +93,9 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/ic_sidebar_performance"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemTaskManager"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -110,9 +110,9 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/ic_sidebar_task_manager"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
-        <com.winlator.cmod.ui.SidebarNavItemView
+        <com.zhao.pocketdeck.ui.SidebarNavItemView
             android:id="@+id/BTItemPause"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -127,7 +127,7 @@
                 android:duplicateParentState="true"
                 android:src="@drawable/icon_pause"
                 app:tint="@color/ingame_sidebar_icon_tint" />
-        </com.winlator.cmod.ui.SidebarNavItemView>
+        </com.zhao.pocketdeck.ui.SidebarNavItemView>
 
         <View
             android:layout_width="match_parent"
@@ -157,15 +157,15 @@
         android:elevation="0dp"
         android:translationZ="0dp" />
 
-    <com.winlator.cmod.ui.RenderingSidebarPolisherView
+    <com.zhao.pocketdeck.ui.RenderingSidebarPolisherView
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:visibility="invisible" />
 
-    <com.winlator.cmod.ui.SidebarCleanupView
+    <com.zhao.pocketdeck.ui.SidebarCleanupView
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:visibility="invisible" />
 
 
-</com.winlator.cmod.ui.theme.IngameSidebarThemeLayout>
+</com.zhao.pocketdeck.ui.theme.IngameSidebarThemeLayout>

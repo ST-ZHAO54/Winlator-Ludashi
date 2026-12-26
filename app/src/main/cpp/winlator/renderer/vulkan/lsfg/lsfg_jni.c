@@ -5,7 +5,7 @@
 
 #include "lsfg_dll.h"
 
-#define LSFG_FN(name) Java_com_winlator_cmod_lsfg_LosslessScaling_##name
+#define LSFG_FN(name) Java_com_zhao_pocketdeck_lsfg_LosslessScaling_##name
 
 static char* copy_utf(JNIEnv* env, jstring value) {
     if (!value) return NULL;

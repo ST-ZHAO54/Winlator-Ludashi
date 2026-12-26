@@ -239,7 +239,7 @@ jobs:
               text = (root / name).read_text()
               return re.search(r"name='([^']+)'", text).group(1), int(re.search(r"versionCode='(\d+)'", text).group(1))
           old, new = package('old-package.txt'), package('package.txt')
-          assert old[0] == new[0] == 'com.winlator.cmod', 'Application ID changed'
+          assert old[0] == new[0] == 'com.zhao.pocketdeck', 'Application ID changed'
           assert new[1] > old[1], 'Release versionCode must increase'
           print(f'Update compatibility verified: versionCode {old[1]} -> {new[1]}, same release certificate')
           PYUPDATE

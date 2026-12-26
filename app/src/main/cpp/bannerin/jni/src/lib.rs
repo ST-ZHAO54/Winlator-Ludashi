@@ -1,4 +1,4 @@
-//! libbannerin.so: native side of com.winlator.cmod.inputcontrols.BannerinWriter.
+//! libbannerin.so: native side of com.zhao.pocketdeck.inputcontrols.BannerinWriter.
 //!
 //! One `SlotWriter` per slot, process-wide (it outlives the Java writer objects, which come and
 //! go with connects, so state and edge counters survive reconnects and sessions), each behind its
@@ -160,7 +160,7 @@ fn jbool(b: bool) -> JBoolean {
 
 /// `static native boolean nativePrepare(String backingDir, int slot)`
 #[no_mangle]
-pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativePrepare(
+pub unsafe extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativePrepare(
     env: JEnv,
     _cls: JClass,
     dir: JString,
@@ -179,7 +179,7 @@ pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWrite
 
 /// `static native void nativeRelease(int slot)`
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeRelease(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeRelease(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -192,7 +192,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// `static native boolean nativeOpen(int slot, String backingDir)`: the slot has a controller.
 /// Creates the backing first if it does not exist yet (backingDir may be null).
 #[no_mangle]
-pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeOpen(
+pub unsafe extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeOpen(
     env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -219,7 +219,7 @@ pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWrite
 /// made visible to readers (the state is kept and published by the next successful call).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativePublish(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativePublish(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -240,7 +240,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 
 /// `static native boolean nativeSetOverlay(int slot, int bits)`: bit 0 Guide, bit 1 A.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetOverlay(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetOverlay(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -254,7 +254,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 
 /// `static native boolean nativeReset(int slot)`: neutral, still connected.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeReset(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeReset(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -267,7 +267,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 
 /// `static native boolean nativeUnplug(int slot)`: neutralise, then removal for every reader.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeUnplug(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeUnplug(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -282,7 +282,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// present threads). Wait-free: the frame-interval estimator and a few atomic stores into the
 /// live slot files; no allocation, no lock, no JNI callback.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGameFrame(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGameFrame(
     _env: JEnv,
     _cls: JClass,
 ) {
@@ -296,7 +296,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// Must have returned before the slot's discovery node is created. False for a bad slot.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetSlotIdentity(
+pub unsafe extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetSlotIdentity(
     env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -325,7 +325,7 @@ pub unsafe extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWrite
 /// `static native boolean nativeClearSlotIdentity(int slot)`: no identity (readers use their own
 /// default from their next attach on). False for a bad slot.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeClearSlotIdentity(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeClearSlotIdentity(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -343,7 +343,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// int xinputMode, int xinputFlags)`: session settings, written into all four slots (live files
 /// now, later files when they are created). Readers apply pacing at their next decision.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetSessionControl(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetSessionControl(
     _env: JEnv,
     _cls: JClass,
     axis_mode: JInt,
@@ -365,7 +365,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// files now and into later files when they are created. A guest handle reads it when it
 /// attaches; BANNERIN_DINPUT_FF in the guest overrides it.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetFfMode(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetFfMode(
     _env: JEnv,
     _cls: JClass,
     mode: JInt,
@@ -380,7 +380,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 /// `static native long nativeGetControlGen(int slot)`: the slot's control gen (bumped by every
 /// change to its control record), 0 for a bad slot.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -393,7 +393,7 @@ pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativ
 
 /// `static native long nativeStat(int slot, int which)`: see `bannerin_core::writer::STAT_*`.
 #[no_mangle]
-pub extern "system" fn Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeStat(
+pub extern "system" fn Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeStat(
     _env: JEnv,
     _cls: JClass,
     s: JInt,
@@ -414,8 +414,8 @@ mod tests {
         assert!(slot(-1).is_none());
         assert!(slot(4).is_none());
         assert!(slot(0).is_some());
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeReset(std::ptr::null_mut(), std::ptr::null_mut(), 7), 0);
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeStat(std::ptr::null_mut(), std::ptr::null_mut(), 9, 0), 0);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeReset(std::ptr::null_mut(), std::ptr::null_mut(), 7), 0);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeStat(std::ptr::null_mut(), std::ptr::null_mut(), 9, 0), 0);
     }
 
     #[test]
@@ -441,16 +441,16 @@ mod tests {
         fn z<T>() -> *mut T {
             std::ptr::null_mut()
         }
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeClearSlotIdentity(z(), z(), 9), 0);
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), -1), 0);
-        let g0 = Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeClearSlotIdentity(z(), z(), 9), 0);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), -1), 0);
+        let g0 = Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2);
         assert!(g0 >= 1);
-        Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetSessionControl(z(), z(), 2, 30, 0, 1, 0);
-        let g1 = Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2);
+        Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetSessionControl(z(), z(), 2, 30, 0, 1, 0);
+        let g1 = Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2);
         assert_eq!(g1, g0 + 1);
         // the same settings again change nothing
-        Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetSessionControl(z(), z(), 2, 30, 0, 1, 0);
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2), g1);
+        Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetSessionControl(z(), z(), 2, 30, 0, 1, 0);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 2), g1);
         let (_, st) = slot(1).unwrap().control();
         assert_eq!((st.axis_mode, st.axis_hz, st.xinput_mode), (2, 30, 1), "session settings reach every slot");
     }
@@ -460,21 +460,21 @@ mod tests {
         fn z<T>() -> *mut T {
             std::ptr::null_mut()
         }
-        let gens: Vec<JLong> = (0..4).map(|s| Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), s)).collect();
-        Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), 2);
+        let gens: Vec<JLong> = (0..4).map(|s| Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), s)).collect();
+        Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), 2);
         for s in 0..4 {
-            assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), s), gens[s as usize] + 1);
+            assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), s), gens[s as usize] + 1);
             assert_eq!(slot(s).unwrap().control().1.ff_mode, 2);
         }
-        Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), -5);
+        Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), -5);
         assert_eq!(slot(3).unwrap().control().1.ff_mode, 0, "out of range: unset");
-        Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), 0);
-        assert_eq!(Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 0), gens[0] + 2, "the same mode again changes nothing");
+        Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeSetFfMode(z(), z(), 0);
+        assert_eq!(Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGetControlGen(z(), z(), 0), gens[0] + 2, "the same mode again changes nothing");
     }
 
     #[test]
     fn publish_without_backing_reports_failure_but_keeps_state() {
-        let r = Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativePublish(
+        let r = Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativePublish(
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             3,

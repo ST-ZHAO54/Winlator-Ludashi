@@ -348,7 +348,7 @@
                     android:tag="i18n/ui_sharpness"
                         android:textColor="#0055ff"
                         android:textSize="13sp" />
-                    <com.winlator.cmod.widget.SeekBar
+                    <com.zhao.pocketdeck.widget.SeekBar
                         android:id="@+id/SBSharpness"
                         android:layout_width="match_parent"
                         android:layout_height="30dp"
@@ -390,7 +390,7 @@
                         android:layout_height="0dp"
                         android:visibility="gone" />
                 </LinearLayout>
-                <com.winlator.cmod.ui.ReshadeSidebarPanelView
+                <com.zhao.pocketdeck.ui.ReshadeSidebarPanelView
                     android:id="@+id/LLSubReshade"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -420,7 +420,7 @@
                             android:textColor="?attr/ingameSidebarOnSurfaceVariant"
                             android:textSize="12sp" />
 
-                        <com.winlator.cmod.ui.ModernEffectSpinner
+                        <com.zhao.pocketdeck.ui.ModernEffectSpinner
                             android:id="@+id/SPReshadeEffect"
                             android:layout_width="match_parent"
                             android:layout_height="48dp"
@@ -461,7 +461,7 @@
                             android:max="100"
                             android:progress="65" />
                     </LinearLayout>
-                </com.winlator.cmod.ui.ReshadeSidebarPanelView>
+                </com.zhao.pocketdeck.ui.ReshadeSidebarPanelView>
 
                 <LinearLayout
                     android:id="@+id/BTSaveGraphicsPreset"
@@ -650,7 +650,7 @@
                             android:textColor="#0055ff"
                             android:textSize="13sp"
                             android:textStyle="bold" />
-                        <com.winlator.cmod.widget.SeekBar
+                        <com.zhao.pocketdeck.widget.SeekBar
                             android:id="@+id/SBControlsOpacity"
                             android:layout_width="match_parent"
                             android:layout_height="30dp"
@@ -968,7 +968,7 @@
                         android:textColor="#0055ff"
                         android:textSize="13sp"
                         android:textStyle="bold" />
-                    <com.winlator.cmod.widget.SeekBar
+                    <com.zhao.pocketdeck.widget.SeekBar
                         android:id="@+id/SBHudScale"
                         android:layout_width="match_parent"
                         android:layout_height="30dp"
@@ -984,7 +984,7 @@
                         android:textColor="#0055ff"
                         android:textSize="13sp"
                         android:textStyle="bold" />
-                    <com.winlator.cmod.widget.SeekBar
+                    <com.zhao.pocketdeck.widget.SeekBar
                         android:id="@+id/SBHudAlpha"
                         android:layout_width="match_parent"
                         android:layout_height="30dp"

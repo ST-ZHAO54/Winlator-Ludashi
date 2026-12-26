@@ -10,7 +10,7 @@ types = {'void': ('V', 'void'), 'byte': ('B', 'jbyte'), 'short': ('S', 'jshort')
          'int': ('I', 'jint'), 'long': ('J', 'jlong'), 'boolean': ('Z', 'jboolean'),
          'float': ('F', 'jfloat'), 'double': ('D', 'jdouble'), 'char': ('C', 'jchar')}
 count = 0
-for source in (root / 'app/src/main/java/com/winlator/cmod').rglob('*.java'):
+for source in (root / 'app/src/main/java/com/zhao/pocketdeck').rglob('*.java'):
     code = source.read_text()
     package = re.search(r'package\s+([\w.]+);', code).group(1)
     for match in re.finditer(r'@CriticalNative\s+((?:(?:public|private|protected|static|final|native)\s+)+)(\w+)\s+(\w+)\(([^)]*)\)', code):

@@ -2,7 +2,7 @@
 # BANNERIN: the controller-input transport (ported from Bannerlator, GPL-3.0).
 #
 #   libbannerin_guest.a  linked into libfakeinput.so (the guest evdev layer)
-#   libbannerin.so       JNI writer behind com.winlator.cmod.inputcontrols.BannerinWriter
+#   libbannerin.so       JNI writer behind com.zhao.pocketdeck.inputcontrols.BannerinWriter
 #
 # Built with cargo from the Android Gradle/CMake build, the same way ludashi-steam-client is.
 # The workspace has no external crates, so the build needs no network.

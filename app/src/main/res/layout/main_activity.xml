@@ -35,7 +35,7 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/ui_glass_background" />
 
-            <com.winlator.cmod.ui.GlassBackdropView
+            <com.zhao.pocketdeck.ui.GlassBackdropView
                 android:id="@+id/BottomGlassBackdrop"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
@@ -45,7 +45,7 @@
                 android:layout_marginBottom="12dp"
                 android:visibility="gone" />
 
-            <com.winlator.cmod.ui.WinZBottomNavigationView
+            <com.zhao.pocketdeck.ui.WinZBottomNavigationView
                 android:id="@+id/BottomNavigation"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"

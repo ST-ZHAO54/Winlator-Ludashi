@@ -79,7 +79,7 @@ static char *get_native_library_dir(JNIEnv *env, jobject context) {
     char *native_libdir = NULL;
 
     if (context != NULL) {
-        jclass class_ = (*env)->FindClass(env, "com/winlator/cmod/core/AppUtils");
+        jclass class_ = (*env)->FindClass(env, "com/zhao/pocketdeck/core/AppUtils");
         if (class_) {
             jmethodID getNativeLibraryDir = (*env)->GetStaticMethodID(env, class_, "getNativeLibDir",
                                                                    "(Landroid/content/Context;)Ljava/lang/String;");
@@ -138,7 +138,7 @@ static char *get_library_name(JNIEnv *env, jobject context, const char *driver_n
     char *library_name = NULL;
     if (context == NULL || driver_name == NULL) return NULL;
 
-    jclass adrenotoolsManager = (*env)->FindClass(env, "com/winlator/cmod/contents/AdrenotoolsManager");
+    jclass adrenotoolsManager = (*env)->FindClass(env, "com/zhao/pocketdeck/contents/AdrenotoolsManager");
     if (!adrenotoolsManager) return NULL;
     jmethodID constructor = (*env)->GetMethodID(env, adrenotoolsManager, "<init>", "(Landroid/content/Context;)V");
     jobject adrenotoolsManagerObj = constructor ? (*env)->NewObject(env, adrenotoolsManager, constructor, context) : NULL;
@@ -414,7 +414,7 @@ static bool ensure_system_cache_locked(JNIEnv *env, jobject context) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_winlator_cmod_core_GPUInformation_getVulkanVersion(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+Java_com_zhao_pocketdeck_core_GPUInformation_getVulkanVersion(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
     if (is_system_driver(env, driverName)) {
         char version[64];
         pthread_mutex_lock(&g_sys_cache_lock);
@@ -450,7 +450,7 @@ Java_com_winlator_cmod_core_GPUInformation_getVulkanVersion(JNIEnv *env, jclass 
 }
 
 JNIEXPORT jint JNICALL
-Java_com_winlator_cmod_core_GPUInformation_getVendorID(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+Java_com_zhao_pocketdeck_core_GPUInformation_getVendorID(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
     if (is_system_driver(env, driverName)) {
         uint32_t vendorID = 0;
         pthread_mutex_lock(&g_sys_cache_lock);
@@ -484,7 +484,7 @@ Java_com_winlator_cmod_core_GPUInformation_getVendorID(JNIEnv *env, jclass obj, 
 
 
 JNIEXPORT jstring JNICALL
-Java_com_winlator_cmod_core_GPUInformation_getRenderer(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+Java_com_zhao_pocketdeck_core_GPUInformation_getRenderer(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
     if (is_system_driver(env, driverName)) {
         char renderer[256];
         pthread_mutex_lock(&g_sys_cache_lock);
@@ -515,7 +515,7 @@ Java_com_winlator_cmod_core_GPUInformation_getRenderer(JNIEnv *env, jclass obj, 
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_winlator_cmod_core_GPUInformation_enumerateExtensions(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
+Java_com_zhao_pocketdeck_core_GPUInformation_enumerateExtensions(JNIEnv *env, jclass obj, jstring driverName, jobject context) {
     jclass stringClass = (*env)->FindClass(env, "java/lang/String");
     jobjectArray extensions = NULL;
     VkResult result;
@@ -588,7 +588,7 @@ static void labs_number(JNIEnv *env, jobjectArray rows, jint *index,
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_winlator_cmod_core_GPUInformation_queryCapabilities(
+Java_com_zhao_pocketdeck_core_GPUInformation_queryCapabilities(
     JNIEnv *env, jclass ignored, jstring driverName, jobject context) {
     jclass string_class = (*env)->FindClass(env, "java/lang/String");
     jobjectArray empty = (*env)->NewObjectArray(env, 1, string_class, NULL);
@@ -900,7 +900,7 @@ static double labs_elapsed_ms(struct timespec begin, struct timespec end) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_winlator_cmod_core_GPUInformation_runGpuTransferTest(
+Java_com_zhao_pocketdeck_core_GPUInformation_runGpuTransferTest(
         JNIEnv *env, jclass unused, jstring driverName, jobject context, jboolean preflight) {
     const char *stage = "Vulkan initialization";
     VkInstance lab_instance = VK_NULL_HANDLE;

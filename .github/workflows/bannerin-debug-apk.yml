@@ -75,7 +75,7 @@ jobs:
         run: |
           set +e
           bash gradlew testDebugUnitTest --no-daemon --max-workers=2 \
-            --tests com.winlator.cmod.core.GameSaveManagerTest \
+            --tests com.zhao.pocketdeck.core.GameSaveManagerTest \
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
             -Pkotlin.compiler.execution.strategy=in-process \
             --no-configuration-cache > unit-test.log 2>&1
@@ -129,7 +129,7 @@ jobs:
               case "$n" in libc.so|libm.so|libdl.so|liblog.so) ;; *) echo "::error::$lib needs $n"; exit 1 ;; esac
             done
           done
-          nm -D --defined-only "$tmp/lib/arm64-v8a/libbannerin.so" | grep -c Java_com_winlator_cmod_inputcontrols_BannerinWriter_ | tee /dev/stderr | grep -qx 14
+          nm -D --defined-only "$tmp/lib/arm64-v8a/libbannerin.so" | grep -c Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_ | tee /dev/stderr | grep -qx 14
           nm -D --defined-only "$tmp/lib/arm64-v8a/libfakeinput.so" | grep -wE 'open|openat|ioctl|read|poll'
 
       - name: Report runner resources on failure

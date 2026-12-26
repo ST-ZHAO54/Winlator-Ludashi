@@ -480,13 +480,13 @@
                                 android:layout_weight="1"
                                 android:entries="@array/desktop_background_type_entries" />
 
-                            <com.winlator.cmod.widget.ColorPickerView
+                            <com.zhao.pocketdeck.widget.ColorPickerView
                                 android:id="@+id/CPVDesktopBackgroundColor"
                                 android:layout_width="84dp"
                                 android:layout_height="wrap_content"
                                 android:visibility="gone" />
 
-                            <com.winlator.cmod.widget.ImagePickerView
+                            <com.zhao.pocketdeck.widget.ImagePickerView
                                 android:id="@+id/IPVDesktopBackgroundImage"
                                 android:layout_width="84dp"
                                 android:layout_height="wrap_content"
@@ -629,7 +629,7 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <com.winlator.cmod.widget.EnvVarsView
+                <com.zhao.pocketdeck.widget.EnvVarsView
                     android:id="@+id/EnvVarsView"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -878,7 +878,7 @@
                     android:text="@string/sync_cpu_topology"
                     android:layout_marginTop="4dp" />
 
-                <com.winlator.cmod.widget.CPUListView
+                <com.zhao.pocketdeck.widget.CPUListView
                     android:id="@+id/CPUListView"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -891,7 +891,7 @@
                     android:text="@string/processor_affinity_32_bit_apps"
                     android:layout_marginTop="8dp" />
 
-                <com.winlator.cmod.widget.CPUListView
+                <com.zhao.pocketdeck.widget.CPUListView
                     android:id="@+id/CPUListViewWoW64"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

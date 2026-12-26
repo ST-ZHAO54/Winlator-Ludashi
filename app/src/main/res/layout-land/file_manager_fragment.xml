@@ -1,4 +1,4 @@
-<com.winlator.cmod.ui.theme.ThemedFileManagerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.zhao.pocketdeck.ui.theme.ThemedFileManagerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/FileManagerRoot"
     android:layout_width="match_parent"
@@ -147,7 +147,7 @@
             android:layout_width="1dp"
             android:layout_height="match_parent" />
 
-        <com.winlator.cmod.ui.theme.LandscapeFileRecyclerView
+        <com.zhao.pocketdeck.ui.theme.LandscapeFileRecyclerView
             android:id="@+id/RecyclerViewFiles"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -169,4 +169,4 @@
         android:contentDescription="Paste"
         android:src="@android:drawable/ic_menu_save"
         android:visibility="gone" />
-</com.winlator.cmod.ui.theme.ThemedFileManagerLayout>
+</com.zhao.pocketdeck.ui.theme.ThemedFileManagerLayout>

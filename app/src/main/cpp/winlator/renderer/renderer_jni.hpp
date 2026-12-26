@@ -120,23 +120,23 @@ class JNICache {
         void init (JavaVM *vm, JNIEnv *env) {
             this->vm = vm;
             
-            jclass xServerClass = env->FindClass("com/winlator/cmod/xserver/XServer");
-            jclass windowClass = env->FindClass("com/winlator/cmod/xserver/Window");
-            jclass windowAttributesClass = env->FindClass("com/winlator/cmod/xserver/WindowAttributes");
-            jclass windowManagerClass = env->FindClass("com/winlator/cmod/xserver/WindowManager");
-            jclass inputDeviceManagerClass = env->FindClass("com/winlator/cmod/xserver/InputDeviceManager");
-            jclass drawableClass = env->FindClass("com/winlator/cmod/xserver/Drawable");
-            jclass cursorClass = env->FindClass("com/winlator/cmod/xserver/Cursor");
-            jclass gpuImageClass = env->FindClass("com/winlator/cmod/renderer/GPUImage");
-            jclass xserverDisplayActivityClass = env->FindClass("com/winlator/cmod/XServerDisplayActivity");
+            jclass xServerClass = env->FindClass("com/zhao/pocketdeck/xserver/XServer");
+            jclass windowClass = env->FindClass("com/zhao/pocketdeck/xserver/Window");
+            jclass windowAttributesClass = env->FindClass("com/zhao/pocketdeck/xserver/WindowAttributes");
+            jclass windowManagerClass = env->FindClass("com/zhao/pocketdeck/xserver/WindowManager");
+            jclass inputDeviceManagerClass = env->FindClass("com/zhao/pocketdeck/xserver/InputDeviceManager");
+            jclass drawableClass = env->FindClass("com/zhao/pocketdeck/xserver/Drawable");
+            jclass cursorClass = env->FindClass("com/zhao/pocketdeck/xserver/Cursor");
+            jclass gpuImageClass = env->FindClass("com/zhao/pocketdeck/renderer/GPUImage");
+            jclass xserverDisplayActivityClass = env->FindClass("com/zhao/pocketdeck/XServerDisplayActivity");
             
             LOAD_METHOD_ID(getDisplayDriver, env, xServerClass, "getDisplayDriver", "()Ljava/lang/String;");
             
-            LOAD_FIELD_ID(inputDeviceManager, env, xServerClass, "inputDeviceManager", "Lcom/winlator/cmod/xserver/InputDeviceManager;");
-            LOAD_METHOD_ID(getPointWindow, env, inputDeviceManagerClass, "getPointWindow", "()Lcom/winlator/cmod/xserver/Window;");
+            LOAD_FIELD_ID(inputDeviceManager, env, xServerClass, "inputDeviceManager", "Lcom/zhao/pocketdeck/xserver/InputDeviceManager;");
+            LOAD_METHOD_ID(getPointWindow, env, inputDeviceManagerClass, "getPointWindow", "()Lcom/zhao/pocketdeck/xserver/Window;");
             
-            LOAD_FIELD_ID(windowManager, env, xServerClass, "windowManager", "Lcom/winlator/cmod/xserver/WindowManager;");
-            LOAD_FIELD_ID(rootWindow, env, windowManagerClass, "rootWindow", "Lcom/winlator/cmod/xserver/Window;");
+            LOAD_FIELD_ID(windowManager, env, xServerClass, "windowManager", "Lcom/zhao/pocketdeck/xserver/WindowManager;");
+            LOAD_FIELD_ID(rootWindow, env, windowManagerClass, "rootWindow", "Lcom/zhao/pocketdeck/xserver/Window;");
             
             LOAD_METHOD_ID(windowGetHeight, env, windowClass, "getHeight", "()S");
             LOAD_METHOD_ID(windowGetWidth, env, windowClass, "getWidth", "()S");
@@ -145,9 +145,9 @@ class JNICache {
             LOAD_METHOD_ID(windowGetClassName, env, windowClass, "getClassName", "()Ljava/lang/String;");
             LOAD_METHOD_ID(windowIsInputOutput, env, windowClass, "isInputOutput", "()Z");
             LOAD_METHOD_ID(windowAttributesIsEnabled, env, windowAttributesClass, "isEnabled", "()Z");
-            LOAD_METHOD_ID(windowGetContent, env, windowClass, "getContent", "()Lcom/winlator/cmod/xserver/Drawable;");
+            LOAD_METHOD_ID(windowGetContent, env, windowClass, "getContent", "()Lcom/zhao/pocketdeck/xserver/Drawable;");
             LOAD_FIELD_ID(windowID, env, windowClass, "id", "I");
-            LOAD_FIELD_ID(windowAttributes, env, windowClass, "attributes", "Lcom/winlator/cmod/xserver/WindowAttributes;");
+            LOAD_FIELD_ID(windowAttributes, env, windowClass, "attributes", "Lcom/zhao/pocketdeck/xserver/WindowAttributes;");
             
             LOAD_FIELD_ID(drawableID, env, drawableClass, "id", "I");
             LOAD_FIELD_ID(drawableWidth, env, drawableClass, "width", "S");
@@ -160,13 +160,13 @@ class JNICache {
             LOAD_FIELD_ID(cursorID, env, cursorClass, "id", "I");
             LOAD_FIELD_ID(cursorHotspotX, env, cursorClass, "hotSpotX", "I");
             LOAD_FIELD_ID(cursorHotspotY, env, cursorClass, "hotSpotY", "I");
-            LOAD_FIELD_ID(cursorImage, env, cursorClass, "cursorImage", "Lcom/winlator/cmod/xserver/Drawable;");
+            LOAD_FIELD_ID(cursorImage, env, cursorClass, "cursorImage", "Lcom/zhao/pocketdeck/xserver/Drawable;");
             
             LOAD_METHOD_ID(gpuImageGetStride, env, gpuImageClass, "getStride", "()S");
             LOAD_FIELD_ID(gpuImageHardwareBufferPtr, env, gpuImageClass, "hardwareBufferPtr", "J");
             LOAD_FIELD_ID(gpuImageFormat, env, gpuImageClass, "format", "I");
             
-            LOAD_METHOD_ID(updateFrameRating, env, xserverDisplayActivityClass, "updateFrameRating", "(Lcom/winlator/cmod/xserver/Window;)V");
+            LOAD_METHOD_ID(updateFrameRating, env, xserverDisplayActivityClass, "updateFrameRating", "(Lcom/zhao/pocketdeck/xserver/Window;)V");
             LOAD_METHOD_ID(isShowFPS, env, xserverDisplayActivityClass, "isShowFPS", "()Z");
             LOAD_METHOD_ID(getRefreshRate, env, xserverDisplayActivityClass, "getRefreshRate", "()F");
             LOAD_FIELD_ID(performanceMode, env, xserverDisplayActivityClass, "performanceMode", "Z");

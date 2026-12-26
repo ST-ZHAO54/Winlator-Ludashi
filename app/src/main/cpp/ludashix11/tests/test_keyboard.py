@@ -39,7 +39,7 @@ def run(binary):
                     assert len(reply) == 40
                     return reply[8:40]
 
-                source = Path(__file__).resolve().parents[3] / "java/com/winlator/cmod/xserver"
+                source = Path(__file__).resolve().parents[3] / "java/com/zhao/pocketdeck/xserver"
                 codes = dict((name, int(code)) for name, code in re.findall(
                     r"\b(KEY_\w+)\((\d+)\)", (source / "XKeycode.java").read_text()))
                 symbols = re.findall(r"keyboard.setKeysyms\(XKeycode.(KEY_\w+).id, (\d+), (\d+)\)",

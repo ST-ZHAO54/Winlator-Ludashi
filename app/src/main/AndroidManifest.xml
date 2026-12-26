@@ -40,9 +40,9 @@
     </queries>
 
     <application
-        android:name="com.winlator.cmod.WinlatorApplication"
+        android:name="com.zhao.pocketdeck.WinlatorApplication"
         android:localeConfig="@xml/locales_config"
-        android:label="Winlator Ludashi"
+        android:label="PocketDeck"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
@@ -54,7 +54,7 @@
         android:supportsRtl="true"
         tools:ignore="DataExtractionRules,GoogleAppIndexingWarning">
 
-        <meta-data android:name="com.winlator.cmod.ACTIONS_BUILD" android:value="${ludashiActionsBuild}" />
+        <meta-data android:name="com.zhao.pocketdeck.ACTIONS_BUILD" android:value="${ludashiActionsBuild}" />
 
         <activity android:name=".storage.StorageActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <activity android:name=".stores.StoreActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" />
@@ -82,25 +82,25 @@
         </service>
 
         <service
-            android:name="com.winlator.cmod.services.NotificationService"
+            android:name="com.zhao.pocketdeck.services.NotificationService"
             android:foregroundServiceType="specialUse"
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.OnboardingActivity"
+            android:name="com.zhao.pocketdeck.OnboardingActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
             android:screenOrientation="sensor"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
             android:exported="false" />
 
         <service
-            android:name="com.winlator.cmod.ui.settings.GpuTestWorkerService"
+            android:name="com.zhao.pocketdeck.ui.settings.GpuTestWorkerService"
             android:process=":labs_gpu_test"
             android:exported="false"
             android:stopWithTask="true" />
 
         <activity
-            android:name="com.winlator.cmod.ui.settings.GpuTestsActivity"
+            android:name="com.zhao.pocketdeck.ui.settings.GpuTestsActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
             android:screenOrientation="sensor"
             android:windowSoftInputMode="adjustResize"
@@ -108,7 +108,7 @@
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.ui.settings.WinlatorLabsActivity"
+            android:name="com.zhao.pocketdeck.ui.settings.WinlatorLabsActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
             android:screenOrientation="sensor"
             android:windowSoftInputMode="adjustResize"
@@ -116,7 +116,7 @@
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.ui.settings.ContainersSettingsActivity"
+            android:name="com.zhao.pocketdeck.ui.settings.ContainersSettingsActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
             android:screenOrientation="sensor"
             android:windowSoftInputMode="adjustResize"
@@ -124,7 +124,7 @@
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.MainActivity"
+            android:name="com.zhao.pocketdeck.MainActivity"
             android:theme="@style/AppTheme.Dark"
             android:screenOrientation="sensor"
             android:exported="true"
@@ -135,10 +135,10 @@
             </intent-filter>
         </activity>
 
-        <activity android:name="com.winlator.cmod.BigPictureActivity" android:theme="@style/Theme.AppCompat" android:exported="false" />
+        <activity android:name="com.zhao.pocketdeck.BigPictureActivity" android:theme="@style/Theme.AppCompat" android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.ui.handheld.HandheldHomeActivity"
+            android:name="com.zhao.pocketdeck.ui.handheld.HandheldHomeActivity"
             android:theme="@style/AppThemeFullscreen.Dark"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
@@ -146,7 +146,7 @@
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.XServerDisplayActivity"
+            android:name="com.zhao.pocketdeck.XServerDisplayActivity"
             android:theme="@style/AppThemeFullscreen"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
@@ -155,7 +155,7 @@
             android:exported="true" />
 
         <activity
-            android:name="com.winlator.cmod.XrActivity"
+            android:name="com.zhao.pocketdeck.XrActivity"
             android:theme="@style/AppThemeFullscreen"
             android:launchMode="singleTask"
             android:resizeableActivity="false"
@@ -171,26 +171,26 @@
         </activity>
 
         <activity
-            android:name="com.winlator.cmod.ControlsEditorActivity"
+            android:name="com.zhao.pocketdeck.ControlsEditorActivity"
             android:theme="@style/AppThemeFullscreen"
             android:screenOrientation="sensorLandscape"
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.ExternalControllerBindingsActivity"
+            android:name="com.zhao.pocketdeck.ExternalControllerBindingsActivity"
             android:theme="@style/AppTheme"
             android:screenOrientation="sensor"
             android:exported="false" />
 
         <receiver android:name=".ShortcutBroadcastReceiver" android:exported="true">
             <intent-filter>
-                <action android:name="com.winlator.cmod.SHORTCUT_ADDED" />
+                <action android:name="com.zhao.pocketdeck.SHORTCUT_ADDED" />
             </intent-filter>
         </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="com.winlator.cmod.tileprovider"
+            android:authorities="com.zhao.pocketdeck.tileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
@@ -198,7 +198,7 @@
 
         <provider
             android:name=".core.WinlatorFilesProvider"
-            android:authorities="com.winlator.cmod.core.WinlatorFilesProvider"
+            android:authorities="com.zhao.pocketdeck.core.WinlatorFilesProvider"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

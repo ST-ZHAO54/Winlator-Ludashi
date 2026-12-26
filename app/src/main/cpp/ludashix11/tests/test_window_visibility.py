@@ -40,8 +40,8 @@ struct {
     void requestRenderer() {}
 } renderer;
 '''
-harness += 'void map(Env* env, int id) ' + body(source, 'JNIEXPORT void JNICALL\nJava_com_winlator_cmod_widget_XServerView_nativeMapWindow')
-harness += 'void setClass(Env* env, int id, const char* className) ' + body(source, 'Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName')
+harness += 'void map(Env* env, int id) ' + body(source, 'JNIEXPORT void JNICALL\nJava_com_zhao_pocketdeck_widget_XServerView_nativeMapWindow')
+harness += 'void setClass(Env* env, int id, const char* className) ' + body(source, 'Java_com_zhao_pocketdeck_widget_XServerView_nativeSetWindowClassName')
 harness += r'''
 int main() {
     Env env;

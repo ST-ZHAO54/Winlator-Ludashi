@@ -29,7 +29,7 @@ void NotifyBannerinGameFrame() {
     if ((count & 127u) != 0u) return;
     if (void* handle = dlopen("libbannerin.so", RTLD_LAZY | RTLD_NOLOAD)) {
         auto* sym = reinterpret_cast<BannerinGameFrameFn>(
-                dlsym(handle, "Java_com_winlator_cmod_inputcontrols_BannerinWriter_nativeGameFrame"));
+                dlsym(handle, "Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_nativeGameFrame"));
         if (sym) {
             cachedFn.store(sym, std::memory_order_release);
             sym(nullptr, nullptr);

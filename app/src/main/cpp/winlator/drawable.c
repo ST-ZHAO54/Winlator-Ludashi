@@ -76,7 +76,7 @@ static int setPixelOp(int srcColor, int dstColor, enum GCFunction gcFunction) {
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_drawBitmap(JNIEnv *env, jclass obj,
+Java_com_zhao_pocketdeck_xserver_Drawable_drawBitmap(JNIEnv *env, jclass obj,
                                               jshort width, jshort height, 
                                               jobject srcData, jshort dstStride,
                                               jlong dstData) {
@@ -109,7 +109,7 @@ Java_com_winlator_cmod_xserver_Drawable_drawBitmap(JNIEnv *env, jclass obj,
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_copyArea1(JNIEnv *env, jclass obj, jshort srcX,
+Java_com_zhao_pocketdeck_xserver_Drawable_copyArea1(JNIEnv *env, jclass obj, jshort srcX,
                                             jshort srcY, jshort dstX, jshort dstY,
                                             jshort width, jshort height, 
                                             jshort srcStride, jshort dstStride, 
@@ -139,7 +139,7 @@ Java_com_winlator_cmod_xserver_Drawable_copyArea1(JNIEnv *env, jclass obj, jshor
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_copyArea2(JNIEnv *env, jclass obj, jshort srcX,
+Java_com_zhao_pocketdeck_xserver_Drawable_copyArea2(JNIEnv *env, jclass obj, jshort srcX,
                                             jshort srcY, jshort dstX, jshort dstY,
                                             jshort width, jshort height, jshort srcStride,
                                             jshort dstStride, jlong srcData,
@@ -169,7 +169,7 @@ Java_com_winlator_cmod_xserver_Drawable_copyArea2(JNIEnv *env, jclass obj, jshor
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_copyArea3(jshort srcX,
+Java_com_zhao_pocketdeck_xserver_Drawable_copyArea3(jshort srcX,
                                             jshort srcY, jshort dstX, jshort dstY,
                                             jshort width, jshort height, jshort srcStride,
                                             jshort dstStride, jlong srcData,
@@ -205,7 +205,7 @@ Java_com_winlator_cmod_xserver_Drawable_copyArea3(jshort srcX,
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_copyAreaOp(jshort srcX,
+Java_com_zhao_pocketdeck_xserver_Drawable_copyAreaOp(jshort srcX,
                                               jshort srcY, jshort dstX, jshort dstY,
                                               jshort width, jshort height, jshort srcStride,
                                               jshort dstStride, jlong srcData,
@@ -251,7 +251,7 @@ Java_com_winlator_cmod_xserver_Drawable_copyAreaOp(jshort srcX,
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_fillRect(jshort x, jshort y,
+Java_com_zhao_pocketdeck_xserver_Drawable_fillRect(jshort x, jshort y,
                                             jshort width, jshort height, jint color, jshort stride,
                                             jlong data) {
     int ret;                                            
@@ -290,7 +290,7 @@ Java_com_winlator_cmod_xserver_Drawable_fillRect(jshort x, jshort y,
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_drawLine(jshort x0, jshort y0,
+Java_com_zhao_pocketdeck_xserver_Drawable_drawLine(jshort x0, jshort y0,
                                             jshort x1, jshort y1, jint color, jshort lineWidth,
                                             jshort stride, jlong data) {
     int ret;                                            
@@ -350,7 +350,7 @@ Java_com_winlator_cmod_xserver_Drawable_drawLine(jshort x0, jshort y0,
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_drawAlphaMaskedBitmap(jbyte foreRed, jbyte foreGreen,
+Java_com_zhao_pocketdeck_xserver_Drawable_drawAlphaMaskedBitmap(jbyte foreRed, jbyte foreGreen,
                                                          jbyte foreBlue, jbyte backRed,
                                                          jbyte backGreen, jbyte backBlue,
                                                          jlong srcData, jshort srcStride,
@@ -406,7 +406,7 @@ Java_com_winlator_cmod_xserver_Drawable_drawAlphaMaskedBitmap(jbyte foreRed, jby
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Pixmap_toBitmap(JNIEnv *env, jclass obj, 
+Java_com_zhao_pocketdeck_xserver_Pixmap_toBitmap(JNIEnv *env, jclass obj, 
                                                jshort colorStride, long colorData,
                                                jshort maskStride, long maskData, 
                                                jobject bitmap) {
@@ -469,7 +469,7 @@ Java_com_winlator_cmod_xserver_Pixmap_toBitmap(JNIEnv *env, jclass obj,
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_winlator_cmod_xserver_Drawable_allocate(JNIEnv *env, jclass obj, jint width, jint height, jint format) {
+Java_com_zhao_pocketdeck_xserver_Drawable_allocate(JNIEnv *env, jclass obj, jint width, jint height, jint format) {
     int ret;
     AHardwareBuffer *hardwareBuffer;
     
@@ -511,7 +511,7 @@ Java_com_winlator_cmod_xserver_Drawable_allocate(JNIEnv *env, jclass obj, jint w
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_winlator_cmod_xserver_Drawable_lockBuffer(JNIEnv *env, jclass obj, jlong ahb) {
+Java_com_zhao_pocketdeck_xserver_Drawable_lockBuffer(JNIEnv *env, jclass obj, jlong ahb) {
     int ret;
     void *addr;
     
@@ -534,7 +534,7 @@ Java_com_winlator_cmod_xserver_Drawable_lockBuffer(JNIEnv *env, jclass obj, jlon
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_unlockBuffer(JNIEnv *env, jclass obj, jlong ahb) {
+Java_com_zhao_pocketdeck_xserver_Drawable_unlockBuffer(JNIEnv *env, jclass obj, jlong ahb) {
     int ret;
     void *addr;
     
@@ -545,13 +545,13 @@ Java_com_winlator_cmod_xserver_Drawable_unlockBuffer(JNIEnv *env, jclass obj, jl
     AHardwareBuffer_unlock(hardwareBuffer, NULL);
 }
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_xserver_Drawable_registerNatives(JNIEnv* env, jclass type) {
+Java_com_zhao_pocketdeck_xserver_Drawable_registerNatives(JNIEnv* env, jclass type) {
     const JNINativeMethod methods[] = {
-        {"drawAlphaMaskedBitmap", "(BBBBBBJSJSSSSJ)V", (void*)Java_com_winlator_cmod_xserver_Drawable_drawAlphaMaskedBitmap},
-        {"copyArea3", "(SSSSSSSSJJ)V", (void*)Java_com_winlator_cmod_xserver_Drawable_copyArea3},
-        {"copyAreaOp", "(SSSSSSSSJJI)V", (void*)Java_com_winlator_cmod_xserver_Drawable_copyAreaOp},
-        {"fillRect", "(SSSSISJ)V", (void*)Java_com_winlator_cmod_xserver_Drawable_fillRect},
-        {"drawLine", "(SSSSISSJ)V", (void*)Java_com_winlator_cmod_xserver_Drawable_drawLine},
+        {"drawAlphaMaskedBitmap", "(BBBBBBJSJSSSSJ)V", (void*)Java_com_zhao_pocketdeck_xserver_Drawable_drawAlphaMaskedBitmap},
+        {"copyArea3", "(SSSSSSSSJJ)V", (void*)Java_com_zhao_pocketdeck_xserver_Drawable_copyArea3},
+        {"copyAreaOp", "(SSSSSSSSJJI)V", (void*)Java_com_zhao_pocketdeck_xserver_Drawable_copyAreaOp},
+        {"fillRect", "(SSSSISJ)V", (void*)Java_com_zhao_pocketdeck_xserver_Drawable_fillRect},
+        {"drawLine", "(SSSSISSJ)V", (void*)Java_com_zhao_pocketdeck_xserver_Drawable_drawLine},
     };
     (*env)->RegisterNatives(env, type, methods, sizeof(methods) / sizeof(methods[0]));
 }

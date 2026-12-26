@@ -1,0 +1,996 @@
+package com.zhao.pocketdeck.ui.settings
+
+import com.zhao.pocketdeck.ui.uiStr
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Color
+import android.view.View
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.preference.PreferenceManager
+import com.zhao.pocketdeck.core.UpstreamUpdates
+import com.zhao.pocketdeck.core.ActionsUpdateService
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.zhao.pocketdeck.MainActivity
+import com.zhao.pocketdeck.R
+import com.zhao.pocketdeck.ui.LandscapeMainNavigation
+import com.zhao.pocketdeck.ui.theme.WinZTheme
+import kotlin.math.roundToInt
+
+@Immutable
+data class SettingChoice(val id: String, val name: String)
+
+@Immutable
+data class SettingsModel(
+    val box64Presets: List<SettingChoice>,
+    val selectedBox64Preset: String,
+    val fexPresets: List<SettingChoice>,
+    val selectedFexPreset: String,
+    val soundFonts: List<SettingChoice>,
+    val winlatorPath: String,
+    val shortcutPath: String,
+    val cursorSpeedPercent: Int,
+    val cursorLock: Boolean,
+    val xInput: Boolean,
+    val useDri3: Boolean,
+    val useXr: Boolean,
+    val xrSupported: Boolean,
+    val highRefreshRate: Boolean,
+    val fileProvider: Boolean,
+    val openInBrowser: Boolean,
+    val shareClipboard: Boolean,
+    val pauseWine: Boolean,
+    val removeLoadingBar: Boolean,
+    val gameSavesAllShortcuts: Boolean,
+    val autoDownloadGameArtwork: Boolean,
+    val wineDebug: Boolean,
+    val wineDebugChannels: String,
+    val winlatorLogs: Boolean,
+    val box64Logs: Boolean,
+    val contentsUrl: String,
+    val wineDebugOptions: List<String>
+)
+
+@Stable
+interface SettingsCallbacks {
+    fun onOpenComponents()
+    fun onBox64PresetSelected(id: String)
+    fun onFexPresetSelected(id: String)
+    fun onInstallSoundFont()
+    fun onRemoveSoundFont(name: String)
+    fun onChooseWinlatorPath()
+    fun onChooseShortcutPath()
+    fun onBooleanChanged(key: String, value: Boolean)
+    fun onCursorSpeedChanged(percent: Int)
+    fun onContentsUrlChanged(value: String)
+    fun onWineDebugChannelsChanged(value: String)
+    fun onReinstallImageFs()
+    fun onPresetAction(kind: String, id: String, action: String)
+}
+
+object SettingsComposeHost {
+    @JvmStatic
+    fun create(context: Context, model: SettingsModel, callbacks: SettingsCallbacks): ComposeView {
+        val modelState = mutableStateOf(model)
+        return ComposeView(context).apply {
+            tag = modelState
+            setBackgroundColor(Color.TRANSPARENT)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { WinZTheme { SettingsScreen(modelState.value, callbacks) } }
+        }
+    }
+
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun update(view: View?, model: SettingsModel) {
+        (view?.tag as? MutableState<SettingsModel>)?.value = model
+    }
+}
+
+@Composable
+private fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val activity = context as? MainActivity
+    var updateNotice by remember { mutableStateOf<UpstreamUpdates.AvailableUpdate?>(null) }
+    var openedUpdater by remember { mutableStateOf(false) }
+    LaunchedEffect(activity) {
+        val host = activity ?: return@LaunchedEffect
+        if (ActionsUpdateService.state.value.active) return@LaunchedEffect
+        val development = PreferenceManager.getDefaultSharedPreferences(host)
+            .getBoolean("app_update_development", false)
+        try {
+            val available = UpstreamUpdates.available(host, development)
+            val prefs = PreferenceManager.getDefaultSharedPreferences(host)
+            if (available != null && !openedUpdater && !host.isFinishing && !host.isDestroyed &&
+                !ActionsUpdateService.state.value.active &&
+                ActionsUpdateService.state.value.update?.key != available.key &&
+                prefs.getString("app_update_notice_key", "") != available.key) {
+                updateNotice = available
+                prefs.edit().putString("app_update_notice_key", available.key).apply()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Settings stays usable offline or when the update endpoint is unavailable.
+        }
+    }
+    updateNotice?.let { available ->
+        AlertDialog(
+            onDismissRequest = { updateNotice = null },
+            icon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+            title = { Text(uiStr(R.string.ui_update_available)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(available.title, style = MaterialTheme.typography.titleMedium)
+                    Text(available.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (available.downloadSize > 0) Text(UpstreamUpdates.sizeText(available.downloadSize), style = MaterialTheme.typography.titleLarge)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    updateNotice = null
+                    openedUpdater = true
+                    activity?.let { UpstreamUpdates.show(it, onDismiss = {}, initial = available) }
+                }) { Text(uiStr(R.string.ui_view_update)) }
+            },
+            dismissButton = { TextButton(onClick = { updateNotice = null }) { Text(uiStr(R.string.ui_later)) } }
+        )
+    }
+    val storage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.data?.getStringExtra("storage_action") == "containers") activity?.navigateToMainDestination(R.id.main_menu_containers)
+    }
+
+    DisposableEffect(activity, landscape) {
+        if (landscape) {
+            activity?.setBottomNavigationVisible(false)
+            activity?.setMainToolbarVisible(false)
+        }
+        onDispose {
+            if (landscape) {
+                activity?.setBottomNavigationVisible(true)
+                activity?.setMainToolbarVisible(true)
+            }
+        }
+    }
+
+    var showAppearanceSubmenu by remember { mutableStateOf(false) }
+    val currentThemeSubtitle = com.zhao.pocketdeck.ui.theme.WinlatorThemeManager.currentTheme().displayName
+
+    if (showAppearanceSubmenu) {
+        AppearanceSubmenu(activity = activity, onBack = { showAppearanceSubmenu = false })
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (landscape) LandscapeMainNavigation(activity, R.id.main_menu_settings, uiStr(R.string.settings))
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            item("appearance-title") { SectionTitle(uiStr(R.string.ui_appearance)) }
+            item("appearance-entry") {
+                NavigationRow(
+                    icon = Icons.Outlined.Palette,
+                    title = "主题与外观",
+                    subtitle = currentThemeSubtitle
+                ) {
+                    showAppearanceSubmenu = true
+                }
+            }
+            item("language") { GroupCard { AppLanguagePreference() } }
+
+            item("stores") {
+                NavigationRow(Icons.Outlined.Storefront, uiStr(R.string.steam_ui_stores), null) {
+                    context.startActivity(Intent(context, com.zhao.pocketdeck.steam.StoresActivity::class.java))
+                }
+            }
+            item("environment-title") { SectionTitle(uiStr(R.string.ui_environments)) }
+            item("components") {
+                NavigationRow(Icons.Outlined.Apps, uiStr(R.string.ui_components), null, callbacks::onOpenComponents)
+            }
+
+            item("file-manager") {
+                NavigationRow(Icons.Outlined.FolderOpen, uiStr(R.string.ui_file_manager), null) {
+                    activity?.navigateToMainDestination(R.id.main_menu_file_manager)
+                }
+            }
+            item("presets-title") { SectionTitle(uiStr(R.string.ui_presets)) }
+            item("presets") {
+                GroupCard {
+                    PresetChoiceRow(
+                        icon = Icons.Outlined.Memory,
+                        title = stringResource(R.string.box64_preset),
+                        choices = model.box64Presets,
+                        selectedId = model.selectedBox64Preset,
+                        kind = "box64",
+                        onSelected = callbacks::onBox64PresetSelected,
+                        onAction = callbacks::onPresetAction
+                    )
+                    GroupDivider()
+                    PresetChoiceRow(
+                        icon = Icons.Outlined.Speed,
+                        title = stringResource(R.string.fexcore_preset),
+                        choices = model.fexPresets,
+                        selectedId = model.selectedFexPreset,
+                        kind = "fexcore",
+                        onSelected = callbacks::onFexPresetSelected,
+                        onAction = callbacks::onPresetAction
+                    )
+                }
+            }
+
+            item("paths-title") { SectionTitle(uiStr(R.string.ui_path_settings)) }
+            item("winlator-path") { NavigationRow(Icons.Outlined.Storage, uiStr(R.string.ui_winlator_path), model.winlatorPath, callbacks::onChooseWinlatorPath) }
+            item("shortcut-path") { NavigationRow(Icons.Outlined.FolderOpen, uiStr(R.string.ui_shortcut_export_path), model.shortcutPath, callbacks::onChooseShortcutPath) }
+
+            item("library-title") { SectionTitle(uiStr(R.string.ui_library)) }
+            item("library-artwork") {
+                GroupCard {
+                    ToggleRow(
+                        uiStr(R.string.ui_download_game_artwork_automatically),
+                        model.autoDownloadGameArtwork,
+                        null
+                    ) { callbacks.onBooleanChanged("auto_download_game_artwork", it) }
+                    GroupDivider()
+                    ToggleRow(
+                        uiStr(R.string.ui_game_saves_for_all_shortcuts),
+                        model.gameSavesAllShortcuts,
+                        null
+                    ) { callbacks.onBooleanChanged("game_saves_all_shortcuts", it) }
+                    GroupDivider()
+                    ToggleRow(uiStr(R.string.ui_animated_artwork), com.zhao.pocketdeck.ui.library.rememberArtworkMotionEnabled()) {
+                        callbacks.onBooleanChanged("animated_artwork", it)
+                    }
+                }
+            }
+
+            item("xserver-title") { SectionTitle(stringResource(R.string.xserver)) }
+            item("xserver") {
+                GroupCard {
+                    CursorSpeedRow(model.cursorSpeedPercent, callbacks::onCursorSpeedChanged)
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.use_dri3_extension), model.useDri3) { callbacks.onBooleanChanged("use_dri3", it) }
+                    if (model.xrSupported) {
+                        GroupDivider()
+                        ToggleRow(stringResource(R.string.use_xr), model.useXr) { callbacks.onBooleanChanged("use_xr", it) }
+                    }
+                    GroupDivider()
+                    ToggleRow(uiStr(R.string.ui_capture_external_pointer), model.cursorLock) { callbacks.onBooleanChanged("cursor_lock", it) }
+                    GroupDivider()
+                    ToggleRow(uiStr(R.string.ui_disable_xinput_used_for_exclusive_m_kb_support), model.xInput) { callbacks.onBooleanChanged("xinput_toggle", it) }
+                }
+            }
+
+            item("logs-title") { SectionTitle(stringResource(R.string.logs)) }
+            item("logs") {
+                GroupCard {
+                    ToggleRow(stringResource(R.string.enable_wine_debug), model.wineDebug) { callbacks.onBooleanChanged("enable_wine_debug", it) }
+                    if (model.wineDebug) {
+                        GroupDivider()
+                        WineDebugChannelsRow(
+                            selectedValue = model.wineDebugChannels,
+                            options = model.wineDebugOptions,
+                            onSave = callbacks::onWineDebugChannelsChanged
+                        )
+                    }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.enable_winlator_logs), model.winlatorLogs) { callbacks.onBooleanChanged("enable_winlator_logs", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.enable_box64_logs), model.box64Logs) { callbacks.onBooleanChanged("enable_box64_logs", it) }
+                }
+            }
+
+            item("experimental-title") { SectionTitle(stringResource(R.string.experimental)) }
+            item("experimental") {
+                GroupCard {
+                    ToggleRow(stringResource(R.string.enable_file_provider), model.fileProvider) { callbacks.onBooleanChanged("enable_file_provider", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.open_with_android_browser), model.openInBrowser) { callbacks.onBooleanChanged("open_with_android_browser", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.share_android_clipboard), model.shareClipboard) { callbacks.onBooleanChanged("share_android_clipboard", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.pause_resume_wine), model.pauseWine) { callbacks.onBooleanChanged("pause_resume_wine", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.high_refresh_rate), model.highRefreshRate) { callbacks.onBooleanChanged("high_refresh_rate_mode", it) }
+                    GroupDivider()
+                    ToggleRow(stringResource(R.string.remove_loading_bar_when_booting_games), model.removeLoadingBar) { callbacks.onBooleanChanged("remove_loading_bar_when_booting_games", it) }
+                }
+            }
+            item("contents-url") { EditableValueCard(uiStr(R.string.ui_downloadable_contents_url), model.contentsUrl, callbacks::onContentsUrlChanged) }
+
+            item("imagefs-title") { SectionTitle(stringResource(R.string.imagefs)) }
+            item("imagefs") { NavigationRow(Icons.Outlined.Refresh, stringResource(R.string.reinstall_imagefs), null, callbacks::onReinstallImageFs) }
+
+            item("storage") {
+                NavigationRow(Icons.Outlined.Storage, uiStr(R.string.storage_title), null) {
+                    storage.launch(Intent(context, com.zhao.pocketdeck.storage.StorageActivity::class.java))
+                }
+            }
+            item("labs") {
+                NavigationRow(Icons.Outlined.Memory, uiStr(R.string.ui_labs), null) {
+                    context.startActivity(Intent(context, WinlatorLabsActivity::class.java))
+                }
+            }
+
+            item("about-title") { SectionTitle(uiStr(R.string.ui_about)) }
+            item("app-updates") {
+                NavigationRow(Icons.Outlined.Refresh, uiStr(R.string.ui_app_updates), uiStr(R.string.ui_check_for_upstream_updates)) {
+                    openedUpdater = true
+                    updateNotice = null
+                    activity?.let { UpstreamUpdates.show(it) }
+                }
+            }
+            item("about") {
+                NavigationRow(Icons.Outlined.Info, uiStr(R.string.about), null) { activity?.showAboutDialog() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        modifier = Modifier.padding(start = 3.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun AppearanceSubmenu(activity: MainActivity?, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    val currentTheme = com.zhao.pocketdeck.ui.theme.WinlatorThemeManager.currentTheme()
+    var enableBlur by remember {
+        mutableStateOf(prefs.getBoolean(com.zhao.pocketdeck.ui.BlurHelper.PREF_ENABLE_BLUR, true))
+    }
+    var blurRadius by remember {
+        mutableStateOf(
+            prefs.getInt(
+                com.zhao.pocketdeck.ui.BlurHelper.PREF_BLUR_RADIUS,
+                com.zhao.pocketdeck.ui.BlurHelper.DEFAULT_BLUR_RADIUS
+            ).coerceIn(
+                com.zhao.pocketdeck.ui.BlurHelper.MIN_BLUR_RADIUS,
+                com.zhao.pocketdeck.ui.BlurHelper.MAX_BLUR_RADIUS
+            )
+        )
+    }
+
+    val themeOptions = com.zhao.pocketdeck.ui.theme.WinlatorThemeType.values().toList()
+
+    val glassColor = when (currentTheme) {
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.CYBER_NEON -> ComposeColor(0xB3161124)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.AURORA_LIGHT -> ComposeColor(0xB3F4F7FA)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.WHITE -> ComposeColor(0xCCF4F7FA)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.AMOLED -> ComposeColor(0xCC080808)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.BLUE -> ComposeColor(0xCC0C1320)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.RED -> ComposeColor(0xCC160B0D)
+        com.zhao.pocketdeck.ui.theme.WinlatorThemeType.PURPLE -> ComposeColor(0xCC17111E)
+        else -> ComposeColor(0xCC121418)
+    }
+    val glassTextColor = if (currentTheme == com.zhao.pocketdeck.ui.theme.WinlatorThemeType.AURORA_LIGHT ||
+        currentTheme == com.zhao.pocketdeck.ui.theme.WinlatorThemeType.WHITE) {
+        ComposeColor(0xFF1A1D21)
+    } else {
+        ComposeColor.White
+    }
+
+    fun showBackdrop() {
+        (activity as? com.zhao.pocketdeck.MainActivity)?.setBottomNavigationVisible(true)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = null)
+            }
+            Text(
+                text = "主题与外观",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 顶部实时模糊预览卡片 (130dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(130.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                // 底层鲜艳多色几何/渐变图案
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    ComposeColor(0xFF4DA6FF),
+                                    ComposeColor(0xFFFF2A85),
+                                    ComposeColor(0xFF00E5FF)
+                                )
+                            )
+                        )
+                        .then(if (enableBlur) Modifier.blur(blurRadius.dp) else Modifier)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(90.dp)
+                            .offset(x = 18.dp, y = 12.dp)
+                            .clip(CircleShape)
+                            .background(ComposeColor(0xFFFFD54F))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(110.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-16).dp, y = 18.dp)
+                            .clip(CircleShape)
+                            .background(ComposeColor(0xFF7C4DFF))
+                    )
+                }
+
+                // 上层半透明玻璃卡片
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = glassColor,
+                    border = BorderStroke(1.dp, ComposeColor(0x33FFFFFF))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (enableBlur) "实时毛玻璃预览 · ${blurRadius}dp" else "实时预览 · 模糊已关闭",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = glassTextColor
+                        )
+                        Text(
+                            text = "拖动下方滑块可实时预览通透度与模糊强度",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glassTextColor.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+
+            // 区块一：主题风格（毛玻璃 + 经典主题统一列表）
+            SectionTitle("主题风格")
+            GroupCard {
+                Column {
+                    themeOptions.forEachIndexed { index, theme ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    com.zhao.pocketdeck.ui.theme.WinlatorThemeManager.setTheme(context, theme)
+                                    showBackdrop()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = currentTheme == theme,
+                                onClick = {
+                                    com.zhao.pocketdeck.ui.theme.WinlatorThemeManager.setTheme(context, theme)
+                                    showBackdrop()
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(theme.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    theme.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (index < themeOptions.lastIndex) GroupDivider()
+                    }
+                }
+            }
+
+            // 区块二：毛玻璃模糊特效
+            SectionTitle("毛玻璃模糊特效")
+            GroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToggleRow("启用模糊特效", enableBlur) { checked ->
+                        enableBlur = checked
+                        prefs.edit().putBoolean(com.zhao.pocketdeck.ui.BlurHelper.PREF_ENABLE_BLUR, checked).apply()
+                        showBackdrop()
+                    }
+                    GroupDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("模糊强度", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${blurRadius}dp",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = blurRadius.toFloat(),
+                            enabled = enableBlur,
+                            onValueChange = { value ->
+                                val clamped = value.toInt().coerceIn(
+                                    com.zhao.pocketdeck.ui.BlurHelper.MIN_BLUR_RADIUS,
+                                    com.zhao.pocketdeck.ui.BlurHelper.MAX_BLUR_RADIUS
+                                )
+                                blurRadius = clamped
+                                prefs.edit().putInt(com.zhao.pocketdeck.ui.BlurHelper.PREF_BLUR_RADIUS, clamped).apply()
+                                activity?.findViewById<com.zhao.pocketdeck.ui.GlassBackdropView>(R.id.BottomGlassBackdrop)
+                                    ?.setBlurRadius(clamped * context.resources.displayMetrics.density)
+                            },
+                            valueRange = com.zhao.pocketdeck.ui.BlurHelper.MIN_BLUR_RADIUS.toFloat()..com.zhao.pocketdeck.ui.BlurHelper.MAX_BLUR_RADIUS.toFloat(),
+                            steps = com.zhao.pocketdeck.ui.BlurHelper.MAX_BLUR_RADIUS - com.zhao.pocketdeck.ui.BlurHelper.MIN_BLUR_RADIUS - 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) { Column { content() } }
+}
+
+@Composable
+private fun GroupDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+}
+
+@Composable
+private fun NavigationRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallIcon(icon)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: ImageVector) {
+    Surface(Modifier.size(38.dp), shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, null, modifier = Modifier.size(21.dp)) }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    checked: Boolean,
+    subtitle: String? = null,
+    onChecked: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 15.dp, end = 11.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
+@Composable
+private fun CursorSpeedRow(value: Int, onChanged: (Int) -> Unit) {
+    var draft by remember(value) { mutableFloatStateOf(value.coerceIn(10, 200).toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(uiStr(R.string.ui_cursor_speed), modifier = Modifier.weight(1f))
+            Text("${draft.roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = draft,
+            onValueChange = { draft = it },
+            onValueChangeFinished = { onChanged(draft.roundToInt()) },
+            valueRange = 10f..200f
+        )
+    }
+}
+
+@Composable
+private fun PresetChoiceRow(
+    icon: ImageVector,
+    title: String,
+    choices: List<SettingChoice>,
+    selectedId: String,
+    kind: String,
+    onSelected: (String) -> Unit,
+    onAction: (String, String, String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var actionsOpen by remember { mutableStateOf(false) }
+    val selected = choices.firstOrNull { it.id == selectedId } ?: choices.firstOrNull()
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.weight(1f),
+                color = androidx.compose.ui.graphics.Color.Transparent
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, top = 11.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallIcon(icon)
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, fontWeight = FontWeight.Medium)
+                        Text(selected?.name.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Box {
+                IconButton(onClick = { actionsOpen = true }) {
+                    Icon(Icons.Outlined.MoreVert, uiStr(R.string.ui_preset_actions))
+                }
+                DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(uiStr(R.string.ui_create_new)) },
+                        leadingIcon = { Icon(Icons.Outlined.Add, null) },
+                        onClick = {
+                            actionsOpen = false
+                            onAction(kind, "", "add")
+                        }
+                    )
+                    if (selectedId.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text(uiStr(R.string.ui_clone)) },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                            onClick = {
+                                actionsOpen = false
+                                onAction(kind, selectedId, "duplicate")
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(uiStr(R.string.edit)) },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                            onClick = {
+                                actionsOpen = false
+                                onAction(kind, selectedId, "edit")
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(uiStr(R.string.ui_delete)) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) },
+                            onClick = {
+                                actionsOpen = false
+                                onAction(kind, selectedId, "remove")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (expanded) {
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+            choices.forEach { choice ->
+                Surface(
+                    onClick = {
+                        onSelected(choice.id)
+                        expanded = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = androidx.compose.ui.graphics.Color.Transparent
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 62.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            choice.name,
+                            modifier = Modifier.weight(1f),
+                            color = if (choice.id == selectedId) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (choice.id == selectedId) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        if (choice.id == selectedId) Text("✓", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WineDebugChannelsRow(
+    selectedValue: String,
+    options: List<String>,
+    onSave: (String) -> Unit
+) {
+    var dialogOpen by remember { mutableStateOf(false) }
+    val selectedChannels = remember(selectedValue) {
+        selectedValue.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val summary = when {
+        selectedChannels.isEmpty() -> uiStr(R.string.ui_no_channels_selected)
+        selectedChannels.size <= 3 -> selectedChannels.joinToString(", ")
+        else -> selectedChannels.take(3).joinToString(", ") + " +${selectedChannels.size - 3}"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { dialogOpen = true }
+            .padding(horizontal = 15.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(uiStr(R.string.ui_wine_debug_channels), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    if (dialogOpen) {
+        WineDebugChannelsDialog(
+            selectedValue = selectedValue,
+            options = options,
+            onDismiss = { dialogOpen = false },
+            onApply = {
+                dialogOpen = false
+                onSave(it)
+            }
+        )
+    }
+}
+
+@Composable
+private fun WineDebugChannelsDialog(
+    selectedValue: String,
+    options: List<String>,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit
+) {
+    val selectedAtOpen = remember(selectedValue) {
+        selectedValue.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val allOptions = remember(options, selectedValue) { (selectedAtOpen + options).distinct() }
+    var selected by remember(selectedValue) { mutableStateOf(selectedAtOpen.toSet()) }
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(allOptions, query) {
+        if (query.isBlank()) allOptions else allOptions.filter { it.contains(query.trim(), ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(uiStr(R.string.ui_wine_debug_channels)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(uiStr(R.string.ui_search_channels)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(filtered, key = { it }) { channel ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = selected.toMutableSet().apply {
+                                        if (!add(channel)) remove(channel)
+                                    }
+                                }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = channel in selected,
+                                onCheckedChange = { checked ->
+                                    selected = selected.toMutableSet().apply {
+                                        if (checked) add(channel) else remove(channel)
+                                    }
+                                }
+                            )
+                            Text(channel, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(allOptions.filter { it in selected }.joinToString(",")) }) {
+                Text(uiStr(R.string.ui_apply))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(uiStr(R.string.cancel)) } }
+    )
+}
+
+@Composable
+private fun SoundFontCard(choices: List<SettingChoice>, onInstall: () -> Unit, onRemove: (String) -> Unit) {
+    GroupCard {
+        choices.forEachIndexed { index, choice ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.MusicNote, null)
+                Spacer(Modifier.width(10.dp))
+                Text(choice.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { onRemove(choice.name) }) { Icon(Icons.Outlined.DeleteOutline, null) }
+            }
+            if (index != choices.lastIndex) GroupDivider()
+        }
+        Button(onClick = onInstall, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Icon(Icons.Outlined.Add, null)
+            Spacer(Modifier.width(7.dp))
+            Text(uiStr(R.string.ui_install_soundfont))
+        }
+    }
+}
+
+@Composable
+private fun EditableValueCard(label: String, initial: String, onSave: (String) -> Unit) {
+    GroupCard { EditableInlineValue(label, initial, onSave) }
+}
+
+@Composable
+private fun EditableInlineValue(label: String, initial: String, onSave: (String) -> Unit) {
+    var value by remember(initial) { mutableStateOf(initial) }
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = { onSave(value) }, modifier = Modifier.align(Alignment.End)) { Text(uiStr(R.string.save)) }
+    }
+}

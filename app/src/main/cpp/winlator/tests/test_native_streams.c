@@ -60,9 +60,9 @@ static void JNICALL request(JNIEnv* env, jobject object, jmethodID method, ...) 
     char byte;
     ssize_t count = read(tag->fd, &byte, 1);
     if (count <= 0 || byte == 'K') {
-        Java_com_winlator_cmod_xconnector_XConnectorEpoll_killConnection(env, NULL, (jlong)connector, tag->id);
+        Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_killConnection(env, NULL, (jlong)connector, tag->id);
     } else if (byte == 'D') {
-        Java_com_winlator_cmod_xconnector_XConnectorEpoll_destroy(env, NULL, (jlong)connector);
+        Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_destroy(env, NULL, (jlong)connector);
     } else if (byte == 'B') {
         atomic_fetch_add(&blocked, 1);
         assert(read(tag->fd, &byte, 1) <= 0); // destroy must wake blocked callbacks.
@@ -101,15 +101,15 @@ static void connectorCycles(void) {
     char path[108]; snprintf(path, sizeof(path), "%s/socket", directory);
     for (int mode = 0; mode < 2; ++mode) for (int cycle = 0; cycle < 12; ++cycle) {
         int before = atomic_load(&arrivals);
-        connector = (XConnectorEpoll*)Java_com_winlator_cmod_xconnector_XConnectorEpoll_nativeAllocate(&environment, (jobject)&objectIdentity, (jstring)path);
+        connector = (XConnectorEpoll*)Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_nativeAllocate(&environment, (jobject)&objectIdentity, (jstring)path);
         assert(connector);
-        Java_com_winlator_cmod_xconnector_XConnectorEpoll_startEpollThread(&environment, NULL, (jlong)connector, mode);
+        Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_startEpollThread(&environment, NULL, (jlong)connector, mode);
         int peers[4]; for (int i = 0; i < 4; ++i) peers[i] = connectSocket(path);
         until(&arrivals, before + 4);
         for (int i = 0; i < 3; ++i) assert(send(peers[i], "K", 1, MSG_NOSIGNAL) == 1);
         until(&departures, before + 3);
         // A retired client ID must not kill a later connection.
-        Java_com_winlator_cmod_xconnector_XConnectorEpoll_killConnection(&environment, NULL, (jlong)connector, 1);
+        Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_killConnection(&environment, NULL, (jlong)connector, 1);
         assert(send(peers[3], "E", 1, MSG_NOSIGNAL) == 1);
         char echo = 0; assert(recv(peers[3], &echo, 1, 0) == 1 && echo == 'E');
         if (cycle % 2) {
@@ -121,7 +121,7 @@ static void connectorCycles(void) {
         } else {
             int waiting = atomic_load(&blocked);
             assert(send(peers[3], "B", 1, MSG_NOSIGNAL) == 1); until(&blocked, waiting + 1);
-            Java_com_winlator_cmod_xconnector_XConnectorEpoll_destroy(&environment, NULL, (jlong)connector);
+            Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_destroy(&environment, NULL, (jlong)connector);
         }
         connector = NULL;
         for (int i = 0; i < 4; ++i) close(peers[i]);

@@ -114,7 +114,7 @@ android)
   JNI="$("$NDK_BIN/llvm-nm" -D --defined-only "$SO" | awk '{print $NF}')"
   for f in Prepare Release Open Publish SetOverlay Reset Unplug Stat GameFrame \
            SetSlotIdentity ClearSlotIdentity SetSessionControl GetControlGen SetFfMode; do
-    grep -qx "Java_com_winlator_cmod_inputcontrols_BannerinWriter_native$f" <<<"$JNI" \
+    grep -qx "Java_com_zhao_pocketdeck_inputcontrols_BannerinWriter_native$f" <<<"$JNI" \
       || die "libbannerin.so does not export native$f"
   done
   if grep -q '^bannerin_' <<<"$JNI"; then die "libbannerin.so exports guest symbols"; fi

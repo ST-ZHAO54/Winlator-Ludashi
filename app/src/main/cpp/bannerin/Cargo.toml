@@ -3,7 +3,7 @@
 #
 #   core   no_std protocol, file layout, frame builder, writer engine, guest runtime
 #   guest  staticlib (libbannerin_guest.a) linked into both libfakeinput.so builds; C ABI only
-#   jni    cdylib (libbannerin.so) behind com.winlator.cmod.inputcontrols.BannerinWriter
+#   jni    cdylib (libbannerin.so) behind com.zhao.pocketdeck.inputcontrols.BannerinWriter
 #   loom   model check of the publish/read protocol (separate crate, not part of the APK build)
 #
 # No external crates: everything the guest side needs from the OS is a raw system call or one

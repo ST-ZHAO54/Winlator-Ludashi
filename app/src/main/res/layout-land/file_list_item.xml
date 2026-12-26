@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.winlator.cmod.ui.theme.ThemedFileRowLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.zhao.pocketdeck.ui.theme.ThemedFileRowLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -64,4 +64,4 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginStart="53dp" />
-</com.winlator.cmod.ui.theme.ThemedFileRowLayout>
+</com.zhao.pocketdeck.ui.theme.ThemedFileRowLayout>

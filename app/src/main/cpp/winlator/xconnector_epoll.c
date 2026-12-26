@@ -198,7 +198,7 @@ static void destroyConnector(JNIEnv* env, XConnectorEpoll* c) {
     if (c->started) { wakeConnector(c); pthread_join(c->thread, NULL); }
     freeConnector(env, c);
 }
-JNIEXPORT jlong JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_nativeAllocate(JNIEnv* env, jobject object, jstring path) {
+JNIEXPORT jlong JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_nativeAllocate(JNIEnv* env, jobject object, jstring path) {
     XConnectorEpoll* c = calloc(1, sizeof(*c)); if (!c) return 0;
     atomic_init(&c->running, false); atomic_init(&c->selfDestroy, false);
     c->serverFd = c->wakeFd = c->epollFd = -1; pthread_mutex_init(&c->clientsLock, NULL);
@@ -224,7 +224,7 @@ JNIEXPORT jlong JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_native
 error:
     destroyConnector(env, c); return 0;
 }
-JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_startEpollThread(JNIEnv* env, jclass type, jlong pointer, jboolean multithreaded) {
+JNIEXPORT void JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_startEpollThread(JNIEnv* env, jclass type, jlong pointer, jboolean multithreaded) {
     XConnectorEpoll* c = (XConnectorEpoll*)pointer;
     if (!c || c->started) return;
     c->multithreaded = multithreaded; atomic_store(&c->running, true);
@@ -235,8 +235,8 @@ JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_startEp
         if (error) (*env)->ThrowNew(env, error, "Unable to start XConnectorEpoll");
     }
 }
-JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_destroy(JNIEnv* env, jclass type, jlong pointer) { destroyConnector(env, (XConnectorEpoll*)pointer); }
-JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_killConnection(JNIEnv* env, jclass type, jlong pointer, jlong id) {
+JNIEXPORT void JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_destroy(JNIEnv* env, jclass type, jlong pointer) { destroyConnector(env, (XConnectorEpoll*)pointer); }
+JNIEXPORT void JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_killConnection(JNIEnv* env, jclass type, jlong pointer, jlong id) {
     XConnectorEpoll* c = (XConnectorEpoll*)pointer; if (!c || !id) return;
     pthread_mutex_lock(&c->clientsLock);
     for (ConnectedClient* client = c->clients; client; client = client->next) {
@@ -244,10 +244,10 @@ JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_killCon
     }
     pthread_mutex_unlock(&c->clientsLock); wakeConnector(c);
 }
-JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_closeFd(jint fd) { if (fd >= 0) close(fd); }
-JNIEXPORT void JNICALL Java_com_winlator_cmod_xconnector_XConnectorEpoll_registerNatives(JNIEnv* env, jclass type) {
+JNIEXPORT void JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_closeFd(jint fd) { if (fd >= 0) close(fd); }
+JNIEXPORT void JNICALL Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_registerNatives(JNIEnv* env, jclass type) {
     const JNINativeMethod methods[] = {
-        {"closeFd", "(I)V", (void*)Java_com_winlator_cmod_xconnector_XConnectorEpoll_closeFd},
+        {"closeFd", "(I)V", (void*)Java_com_zhao_pocketdeck_xconnector_XConnectorEpoll_closeFd},
     };
     (*env)->RegisterNatives(env, type, methods, sizeof(methods) / sizeof(methods[0]));
 }

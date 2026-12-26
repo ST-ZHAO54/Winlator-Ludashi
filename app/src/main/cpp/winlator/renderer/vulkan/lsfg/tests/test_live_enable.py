@@ -20,7 +20,7 @@ def method(source, signature):
 def main():
     path = (Path(sys.argv[1]) if len(sys.argv) > 1 else
             Path(__file__).resolve().parents[6] /
-            'java/com/winlator/cmod/widget/VulkanXServerView.java')
+            'java/com/zhao/pocketdeck/widget/VulkanXServerView.java')
     source = path.read_text()
     methods = '\n'.join(method(source, signature) for signature in [
         'public void setFrameGenerationConfig(',

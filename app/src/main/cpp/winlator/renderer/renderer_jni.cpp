@@ -27,7 +27,7 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, jobject context, jobject xServer) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, jobject context, jobject xServer) {
     jobject windowManagerObj = env->GetObjectField(xServer, cache.windowManager);
     jobject inputDeviceManagerObj = env->GetObjectField(xServer, cache.inputDeviceManager);
     jobject rootWindowObj = env->GetObjectField(windowManagerObj, cache.rootWindow);
@@ -199,7 +199,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobject thiz, jobject windowObj, jint parentId) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobject thiz, jobject windowObj, jint parentId) {
     auto window = std::make_unique<struct Window>();
     window->id = env->GetIntField(windowObj, cache.windowID);
     window->width = env->CallShortMethod(windowObj, cache.windowGetWidth);
@@ -259,7 +259,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject thiz, jint id) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject thiz, jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -276,7 +276,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject t
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject thiz, jint id) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject thiz, jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -291,7 +291,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobject thiz, jint id) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobject thiz, jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -310,7 +310,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobject thiz, jobject cursorObj) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobject thiz, jobject cursorObj) {
     auto drawable = std::make_unique<struct Drawable>();
     jobject drawableObj = env->GetObjectField(cursorObj, cache.cursorImage);
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
@@ -339,7 +339,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobjec
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject thiz, jint id) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject thiz, jint id) {
     auto cursor = cursorManager.getCursor(id);
     if (!cursor) return;
     
@@ -383,7 +383,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject thiz, jint windowId, jint cursorId, jboolean visible) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject thiz, jint windowId, jint cursorId, jboolean visible) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     auto cursor = cursorManager.getCursor(cursorId);
@@ -402,7 +402,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativePointerMove(jint posX, jint posY) {
     cursorManager.pointer.posX = posX;
     cursorManager.pointer.posY = posY;
     
@@ -414,7 +414,7 @@ Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY
 
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, jobject thiz, jint stackMode, jint id, jint siblingId) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, jobject thiz, jint stackMode, jint id, jint siblingId) {
     auto window = windowManager.getWindow(id);
     auto sibling = windowManager.getWindow(siblingId);
     
@@ -432,7 +432,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env, jobject thiz, jint id, jint width, jint height, jint x, jint y, jboolean resized) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env, jobject thiz, jint id, jint width, jint height, jint x, jint y, jboolean resized) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -469,7 +469,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeUpdateWindowContent(jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -483,7 +483,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobject thiz, jint id, jint parentId, jshort x, jshort y) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobject thiz, jint id, jint parentId, jshort x, jshort y) {
     auto window = windowManager.getWindow(id);
     auto parent = windowManager.getWindow(parentId);
     
@@ -506,7 +506,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
 
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
     renderer.toggleFullscreen = true;
     
     if (xserver.isDisplayX())
@@ -517,7 +517,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetCursorVisible(JNIEnv *env, jobject thiz, jboolean visible) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetCursorVisible(JNIEnv *env, jobject thiz, jboolean visible) {
     renderer.cursorVisible = visible;
     displayX.cursorVisible = visible;
     
@@ -528,26 +528,26 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCursorVisible(JNIEnv *env, jo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetShowFPS(JNIEnv *env, jobject thiz, jboolean showFPS) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetShowFPS(JNIEnv *env, jobject thiz, jboolean showFPS) {
     xserver.isShowFPS.store(showFPS, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetScreenOffsetYRelativeToCursor(JNIEnv *env, jobject thiz, jboolean cond) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetScreenOffsetYRelativeToCursor(JNIEnv *env, jobject thiz, jboolean cond) {
     renderer.screenOffsetYRelativeToCursor = cond;
     if (!xserver.isDisplayX())
         renderer.requestRenderer();
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetMagnifierZoom(JNIEnv *env, jobject thiz, float magnifierZoom) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetMagnifierZoom(JNIEnv *env, jobject thiz, float magnifierZoom) {
     renderer.magnifierZoom = magnifierZoom;
     if (!xserver.isDisplayX())
         renderer.requestRenderer();
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetUnviewableWMClass(JNIEnv *env, jobject thiz, jstring unviewableWMName) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetUnviewableWMClass(JNIEnv *env, jobject thiz, jstring unviewableWMName) {
     const char *chars = env->GetStringUTFChars(unviewableWMName, nullptr);
     std::string str(chars);
     env->ReleaseStringUTFChars(unviewableWMName, chars);
@@ -555,7 +555,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetUnviewableWMClass(JNIEnv *env
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, jobject thiz, jint id, jstring className) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, jobject thiz, jint id, jstring className) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
@@ -569,7 +569,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeCreateSurface(JNIEnv *env, jobject thiz, jobject surface) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeCreateSurface(JNIEnv *env, jobject thiz, jobject surface) {
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (xserver.isDisplayX())
         displayX.createSurface(window);
@@ -578,7 +578,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateSurface(JNIEnv *env, jobje
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeDestroySurface(JNIEnv *env, jobject thiz) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeDestroySurface(JNIEnv *env, jobject thiz) {
     if (xserver.isDisplayX())
         displayX.destroySurface();
     else     
@@ -586,7 +586,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroySurface(JNIEnv *env, jobj
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobject thiz, jint width, jint height) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobject thiz, jint width, jint height) {
     if (xserver.isDisplayX())
         displayX.changeSurface(width, height);
     else    
@@ -594,7 +594,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobje
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativePause(JNIEnv *env, jobject thiz) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativePause(JNIEnv *env, jobject thiz) {
     if (xserver.isDisplayX())
         displayX.pause();
     else
@@ -602,7 +602,7 @@ Java_com_winlator_cmod_widget_XServerView_nativePause(JNIEnv *env, jobject thiz)
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz) {
     if (xserver.isDisplayX())
         displayX.resume();
     else
@@ -610,7 +610,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) {
     if (xserver.isDisplayX())
         displayX.stop();
     else
@@ -618,7 +618,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jobject thiz, jint windowId, jobject drawableObj) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jobject thiz, jint windowId, jobject drawableObj) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
@@ -641,7 +641,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowId, jint drawableId) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeUpdateDirectContent(jint windowId, jint drawableId) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
@@ -657,7 +657,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowI
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env, jclass obj, jint windowId, jint drawableId) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env, jclass obj, jint windowId, jint drawableId) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
@@ -665,7 +665,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env,
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *env, jclass obj, jint windowId, jboolean redirected) {
+Java_com_zhao_pocketdeck_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *env, jclass obj, jint windowId, jboolean redirected) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
@@ -673,7 +673,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *e
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
+Java_com_zhao_pocketdeck_widget_XServerView_criticalCompositeRedirect(jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
     auto srcWindow = windowManager.getWindow(srcDrawableId);
     if (!srcWindow) return;
     
@@ -715,12 +715,12 @@ Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDraw
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_widget_XServerView_registerNatives(JNIEnv* env, jclass type) {
+Java_com_zhao_pocketdeck_widget_XServerView_registerNatives(JNIEnv* env, jclass type) {
     const JNINativeMethod methods[] = {
-        {"nativePointerMove", "(II)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativePointerMove)},
-        {"nativeUpdateWindowContent", "(I)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent)},
-        {"nativeUpdateDirectContent", "(II)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent)},
-        {"criticalCompositeRedirect", "(IISS)V", reinterpret_cast<void*>(Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect)},
+        {"nativePointerMove", "(II)V", reinterpret_cast<void*>(Java_com_zhao_pocketdeck_widget_XServerView_nativePointerMove)},
+        {"nativeUpdateWindowContent", "(I)V", reinterpret_cast<void*>(Java_com_zhao_pocketdeck_widget_XServerView_nativeUpdateWindowContent)},
+        {"nativeUpdateDirectContent", "(II)V", reinterpret_cast<void*>(Java_com_zhao_pocketdeck_widget_XServerView_nativeUpdateDirectContent)},
+        {"criticalCompositeRedirect", "(IISS)V", reinterpret_cast<void*>(Java_com_zhao_pocketdeck_widget_XServerView_criticalCompositeRedirect)},
     };
     env->RegisterNatives(type, methods, sizeof(methods) / sizeof(methods[0]));
 }

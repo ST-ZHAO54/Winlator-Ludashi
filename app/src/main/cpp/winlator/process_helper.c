@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 JNIEXPORT jint JNICALL
-Java_com_winlator_cmod_core_ProcessHelper_nativeSetProcessAffinity(
+Java_com_zhao_pocketdeck_core_ProcessHelper_nativeSetProcessAffinity(
         JNIEnv *env, jclass clazz, jint pid, jint mask) {
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
@@ -23,7 +23,7 @@ Java_com_winlator_cmod_core_ProcessHelper_nativeSetProcessAffinity(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_winlator_cmod_core_ProcessHelper_nativeGetProcessAffinity(
+Java_com_zhao_pocketdeck_core_ProcessHelper_nativeGetProcessAffinity(
         JNIEnv *env, jclass clazz, jint pid) {
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
