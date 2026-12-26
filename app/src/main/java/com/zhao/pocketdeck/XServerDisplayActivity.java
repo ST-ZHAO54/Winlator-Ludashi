@@ -2706,7 +2706,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 envVars.put("WINE_CPU_TOPOLOGY", wineCpuTopologyValue);
             }
 
-            com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWineSyncNegotiation(envVars);
+            String wineSyncMode = shortcut != null
+                    ? shortcut.getExtra("wineSyncMode", container.getExtra("wineSyncMode", "auto"))
+                    : container.getExtra("wineSyncMode", "auto");
+            String negotiatedSync = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWineSyncNegotiation(envVars, wineSyncMode);
+            boolean usingNtSync = negotiatedSync != null && negotiatedSync.startsWith("ntsync");
 
             int activeFpsLimit = 0;
             boolean activeThermal = false;
@@ -2731,7 +2735,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
             boolean balancedMode = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isBalancedMode(activeFpsLimit, activeThermal);
 
             if (!envVars.has("WINE_FAST_YIELD")) {
-                envVars.put("WINE_FAST_YIELD", (ecoMode || balancedMode) ? "0" : "1");
+                // With kernel ntsync, threads wake directly in-kernel with ultra-low latency,
+                // so fast-yielding only burns extra CPU power.
+                envVars.put("WINE_FAST_YIELD", (usingNtSync || ecoMode || balancedMode) ? "0" : "1");
             }
             if (activeFpsLimit > 0 && !activeFg && !envVars.has("DXVK_FRAME_RATE")) {
                 envVars.put("DXVK_FRAME_RATE", String.valueOf(activeFpsLimit));

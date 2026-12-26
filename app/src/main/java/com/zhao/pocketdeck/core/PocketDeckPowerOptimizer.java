@@ -5,6 +5,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.PowerManager;
 import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
@@ -25,6 +26,7 @@ import java.util.Locale;
  */
 public final class PocketDeckPowerOptimizer {
     private static final String TAG = "PocketDeckPower";
+    private static final String NTSYNC_DEV = "/dev/ntsync";
 
     private PocketDeckPowerOptimizer() {}
 
@@ -38,32 +40,61 @@ public final class PocketDeckPowerOptimizer {
 
     /**
      * Negotiates the most efficient Wine synchronization backend available on the current kernel:
-     *   1. /dev/ntsync accessible -> WINENTSYNC=1
+     *   1. /dev/ntsync accessible -> WINENTSYNC=1, PROTON_USE_NTSYNC=1
      *   2. Linux kernel >= 5.16 (futex_waitv support) -> WINEFSYNC=1
      *   3. Fallback -> WINEESYNC=1
-     * Respects explicit user overrides for WINENTSYNC or WINEFSYNC.
+     * Respects explicit per-game preferredMode ("auto", "ntsync", "fsync", "esync") and env overrides.
      */
     public static String applyWineSyncNegotiation(EnvVars envVars) {
+        return applyWineSyncNegotiation(envVars, "auto");
+    }
+
+    public static String applyWineSyncNegotiation(EnvVars envVars, String preferredMode) {
         if (envVars == null) return "esync";
-        if ("1".equals(envVars.get("WINENTSYNC"))) {
-            envVars.put("WINEFSYNC", "0");
+        String mode = preferredMode != null ? preferredMode.trim().toLowerCase(Locale.ROOT) : "auto";
+
+        if ("ntsync".equals(mode)) {
+            enableNtSync(envVars);
+            Log.i(TAG, "Wine sync forced by game setting: ntsync");
+            return "ntsync-user";
+        }
+        if ("fsync".equals(mode)) {
+            envVars.put("WINENTSYNC", "0");
+            envVars.put("PROTON_USE_NTSYNC", "0");
+            envVars.put("WINEFSYNC", "1");
             envVars.put("WINEESYNC", "0");
+            Log.i(TAG, "Wine sync forced by game setting: fsync");
+            return "fsync-user";
+        }
+        if ("esync".equals(mode)) {
+            envVars.put("WINENTSYNC", "0");
+            envVars.put("PROTON_USE_NTSYNC", "0");
+            envVars.put("WINEFSYNC", "0");
+            envVars.put("WINEESYNC", "1");
+            Log.i(TAG, "Wine sync forced by game setting: esync");
+            return "esync-user";
+        }
+
+        if ("1".equals(envVars.get("WINENTSYNC")) || "1".equals(envVars.get("PROTON_USE_NTSYNC"))) {
+            enableNtSync(envVars);
             return "ntsync-user";
         }
         if ("1".equals(envVars.get("WINEFSYNC"))) {
+            envVars.put("WINENTSYNC", "0");
+            envVars.put("PROTON_USE_NTSYNC", "0");
             envVars.put("WINEESYNC", "0");
             return "fsync-user";
         }
 
         if (isNtSyncAvailable()) {
-            envVars.put("WINENTSYNC", "1");
-            envVars.put("WINEFSYNC", "0");
-            envVars.put("WINEESYNC", "0");
-            Log.i(TAG, "Wine sync negotiated: ntsync (/dev/ntsync available)");
+            enableNtSync(envVars);
+            Log.i(TAG, "Wine sync negotiated: ntsync (/dev/ntsync accessible)");
             return "ntsync";
         }
 
         if (isFsyncKernelSupported()) {
+            envVars.put("WINENTSYNC", "0");
+            envVars.put("PROTON_USE_NTSYNC", "0");
             envVars.put("WINEFSYNC", "1");
             envVars.put("WINEESYNC", "0");
             Log.i(TAG, "Wine sync negotiated: fsync (kernel supports futex_waitv)");
@@ -77,13 +108,38 @@ public final class PocketDeckPowerOptimizer {
         return "esync";
     }
 
+    private static void enableNtSync(EnvVars envVars) {
+        envVars.put("WINENTSYNC", "1");
+        envVars.put("PROTON_USE_NTSYNC", "1");
+        envVars.put("WINEFSYNC", "0");
+        envVars.put("WINEESYNC", "0");
+    }
+
+    public static boolean isNtSyncDevicePresent() {
+        try {
+            return new File(NTSYNC_DEV).exists();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean isNtSyncAvailable() {
         try {
-            File dev = new File("/dev/ntsync");
+            if (Os.access(NTSYNC_DEV, OsConstants.R_OK | OsConstants.W_OK)) return true;
+        } catch (Throwable ignored) {}
+        try {
+            File dev = new File(NTSYNC_DEV);
             return dev.exists() && dev.canRead() && dev.canWrite();
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    public static String getSyncStatusLabel() {
+        if (isNtSyncAvailable()) return "ntsync 可用";
+        if (isNtSyncDevicePresent()) return "ntsync 无权限";
+        if (isFsyncKernelSupported()) return "fsync 可用";
+        return "esync 回退";
     }
 
     public static boolean isFsyncKernelSupported() {

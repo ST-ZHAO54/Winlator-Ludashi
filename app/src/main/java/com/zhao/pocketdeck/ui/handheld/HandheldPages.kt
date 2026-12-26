@@ -722,6 +722,14 @@ fun HandheldSettingsPage(
                         Text("默认 Wine", Modifier.weight(1f), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
                         GlassMetaBadge(wineVersionLabel.ifEmpty { "内置" }, visualConfig.glassOpacity)
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val syncStatus = remember { com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.getSyncStatusLabel() }
+                        Text("内核同步后端", Modifier.weight(1f), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                        GlassMetaBadge(syncStatus, visualConfig.glassOpacity)
+                    }
                     if (installedDrivers.isNotEmpty()) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
                         installedDrivers.take(4).forEach { drv ->

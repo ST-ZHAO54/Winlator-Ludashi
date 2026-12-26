@@ -149,6 +149,9 @@ fun HandheldGameDetailSheet(
     var frameGenMultiplier by remember(game.shortcutPath) {
         mutableIntStateOf((shortcut?.getExtra("frameGenMultiplier", "2")?.toIntOrNull() ?: 2).coerceIn(2, 4))
     }
+    var wineSyncMode by remember(game.shortcutPath) {
+        mutableStateOf(shortcut?.getExtra("wineSyncMode", "auto") ?: "auto")
+    }
 
     // Save history & location state
     var backups by remember(game.shortcutPath) { mutableStateOf<List<File>>(emptyList()) }
@@ -800,6 +803,87 @@ fun HandheldGameDetailSheet(
                                         }
                                     }
                                 }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+                            // Wine sync backend selector with live kernel detection badge
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.42f)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val syncStatus = remember { com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.getSyncStatusLabel() }
+                                val ntSyncReady = remember { com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isNtSyncAvailable() }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Wine 同步后端",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .glassSurface(
+                                                HandheldGlass.PillShape,
+                                                fillAlpha = 0.55f,
+                                                accentTint = if (ntSyncReady) Color(0xFF7CE38B) else accent
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = syncStatus,
+                                            color = if (ntSyncReady) Color(0xFF7CE38B) else accent,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        "auto" to "自动协商",
+                                        "ntsync" to "ntsync",
+                                        "fsync" to "fsync",
+                                        "esync" to "esync"
+                                    ).forEach { (id, label) ->
+                                        val selected = wineSyncMode == id
+                                        Box(
+                                            modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                            else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.48f))
+                                                .clickable {
+                                                    wineSyncMode = id
+                                                    shortcut.putExtra("wineSyncMode", id)
+                                                    shortcut.saveData()
+                                                    onGameSettingsChanged()
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.88f),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (ntSyncReady)
+                                        "已检测到 /dev/ntsync 可读写：自动启用 WINENTSYNC=1 与 PROTON_USE_NTSYNC=1，并关闭 WINE_FAST_YIELD 降功耗。"
+                                    else
+                                        "选择「自动协商」会按 ntsync → fsync → esync 顺序匹配当前内核最优同步机制。",
+                                    color = Color.White.copy(alpha = 0.62f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))

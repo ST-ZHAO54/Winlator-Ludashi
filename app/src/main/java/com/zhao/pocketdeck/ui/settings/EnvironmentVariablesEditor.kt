@@ -53,6 +53,8 @@ val knownEnvironmentVariables = listOf(
     EnvVariableSpec("MESA_SHADER_CACHE_DISABLE", EnvValueKind.CHECKBOX, listOf("false", "true")),
     EnvVariableSpec("MESA_SHADER_CACHE_MAX_SIZE", EnvValueKind.TEXT),
     EnvVariableSpec("mesa_glthread", EnvValueKind.CHECKBOX, listOf("false", "true")),
+    EnvVariableSpec("WINENTSYNC", EnvValueKind.CHECKBOX, listOf("0", "1")),
+    EnvVariableSpec("PROTON_USE_NTSYNC", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("WINEESYNC", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("WINEFSYNC", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("WINE_FAST_YIELD", EnvValueKind.CHECKBOX, listOf("0", "1")),
