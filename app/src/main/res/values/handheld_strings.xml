@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handheld_mode">Handheld Mode</string>
+    <string name="handheld_tab_all">All</string>
+    <string name="handheld_tab_recent">Recent</string>
+    <string name="handheld_tab_favorites">Favorites</string>
+    <string name="handheld_play">Launch</string>
+    <string name="handheld_more">More</string>
+    <string name="handheld_favorite">Favorite</string>
+    <string name="handheld_unfavorite">Unfavorite</string>
+    <string name="handheld_classic_mode">Classic Mode</string>
+    <string name="handheld_system_menu">System Menu</string>
+    <string name="handheld_default_launch">Open in Handheld Mode by default</string>
+    <string name="handheld_default_launch_desc">Switch back to Classic Mode anytime from the menu</string>
+    <string name="handheld_open_containers">Containers</string>
+    <string name="handheld_open_controls">Controller &amp; Input</string>
+    <string name="handheld_open_steam">Steam</string>
+    <string name="handheld_open_settings">Settings</string>
+    <string name="handheld_restore_snapshot">Restore Last Working Config</string>
+    <string name="handheld_restore_snapshot_confirm">Apply the last configuration snapshot saved after a clean exit for %1$s?</string>
+    <string name="handheld_snapshot_restored">Restored last working config</string>
+    <string name="handheld_manage_in_library">Manage Saves &amp; Settings</string>
+    <string name="handheld_empty_title">Your Game Shelf Is Ready</string>
+    <string name="handheld_empty_desc">Add PC games in Classic Mode or Steam to fill your handheld carousel with artwork and quick launch cards.</string>
+    <string name="handheld_empty_category">No games in this category yet</string>
+    <string name="handheld_add_games">Open Classic Mode</string>
+    <string name="handheld_never_played">Never played</string>
+    <string name="handheld_hint_select">Select</string>
+    <string name="handheld_hint_launch">Launch</string>
+    <string name="handheld_hint_fav">Favorite</string>
+    <string name="handheld_hint_more">Actions</string>
+    <string name="handheld_hint_filter">Filter</string>
+    <string name="handheld_hint_menu">Menu</string>
+    <string name="handheld_pads_connected">%1$d Pad</string>
+    <string name="handheld_game_count">%1$d Games</string>
+</resources>

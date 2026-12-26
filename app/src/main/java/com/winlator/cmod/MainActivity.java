@@ -249,10 +249,25 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             createNotificationChannel();
 
         boolean isBigPictureModeEnabled = sharedPreferences.getBoolean("enable_big_picture_mode", false);
+        Intent launchIntent = getIntent();
+        boolean forceClassic = launchIntent != null && launchIntent.getBooleanExtra("force_classic_ui", false);
+        boolean hasExplicitRoute = launchIntent != null && (
+                launchIntent.getBooleanExtra("edit_input_controls", false)
+                || launchIntent.getIntExtra("selected_menu_item_id", 0) > 0);
+        boolean handheldDefault = sharedPreferences.getBoolean(
+                com.winlator.cmod.ui.handheld.HandheldHomeActivity.PREF_HANDHELD_MODE_DEFAULT, true);
 
         if (isBigPictureModeEnabled) {
             Intent intent = new Intent(MainActivity.this, BigPictureActivity.class);
             startActivity(intent);
+        } else if (!forceClassic && !hasExplicitRoute && handheldDefault) {
+            com.winlator.cmod.xenvironment.ImageFs imageFs = com.winlator.cmod.xenvironment.ImageFs.find(this);
+            if (imageFs.isValid() && imageFs.getVersion() >= ImageFsInstaller.LATEST_VERSION) {
+                startActivity(new Intent(MainActivity.this, com.winlator.cmod.ui.handheld.HandheldHomeActivity.class));
+                overridePendingTransition(0, 0);
+                finish();
+                return;
+            }
         }
 
         setContentView(R.layout.main_activity);
@@ -500,6 +515,10 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
 
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == R.id.main_menu_handheld) {
+            startActivity(new Intent(this, com.winlator.cmod.ui.handheld.HandheldHomeActivity.class));
+            return true;
+        }
         bottomBarDestinationHome = item.getItemId() == R.id.main_menu_shortcuts;
         setDetailMode(false);
         selectBottomDestination(item.getItemId());

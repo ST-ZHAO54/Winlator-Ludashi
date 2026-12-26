@@ -143,6 +143,11 @@ fun LandscapeMainNavigation(
         if (actionIcon != null && onAction != null) {
             Destination(actionIcon, actionDescription, false, onAction)
         }
+        Destination(Icons.Outlined.SportsEsports, uiStr(R.string.handheld_mode), false) {
+            activity?.let {
+                it.startActivity(android.content.Intent(it, com.winlator.cmod.ui.handheld.HandheldHomeActivity::class.java))
+            }
+        }
         Destination(Icons.Outlined.Home, uiStr(R.string.library), selected == R.id.main_menu_shortcuts) {
             activity?.navigateToMainDestination(R.id.main_menu_shortcuts)
         }

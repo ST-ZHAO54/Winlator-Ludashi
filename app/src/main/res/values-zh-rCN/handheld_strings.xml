@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handheld_mode">掌机模式</string>
+    <string name="handheld_tab_all">全部</string>
+    <string name="handheld_tab_recent">最近</string>
+    <string name="handheld_tab_favorites">收藏</string>
+    <string name="handheld_play">立即启动</string>
+    <string name="handheld_more">更多</string>
+    <string name="handheld_favorite">收藏</string>
+    <string name="handheld_unfavorite">取消收藏</string>
+    <string name="handheld_classic_mode">经典模式</string>
+    <string name="handheld_system_menu">系统菜单</string>
+    <string name="handheld_default_launch">启动时默认进入掌机模式</string>
+    <string name="handheld_default_launch_desc">随时可在系统菜单中切回经典管理模式</string>
+    <string name="handheld_open_containers">容器管理</string>
+    <string name="handheld_open_controls">手柄与按键</string>
+    <string name="handheld_open_steam">Steam</string>
+    <string name="handheld_open_settings">系统设置</string>
+    <string name="handheld_restore_snapshot">恢复上次成功配置</string>
+    <string name="handheld_restore_snapshot_confirm">确定将 %1$s 回滚到上次正常退出时保存的配置快照？</string>
+    <string name="handheld_snapshot_restored">已恢复上次成功配置</string>
+    <string name="handheld_manage_in_library">管理存档与游戏设置</string>
+    <string name="handheld_empty_title">你的掌机游戏架已就绪</string>
+    <string name="handheld_empty_desc">在经典模式或 Steam 中添加 PC 游戏后，这里会自动展示大圆角封面卡片与模糊背景。</string>
+    <string name="handheld_empty_category">该分类下暂时没有游戏</string>
+    <string name="handheld_add_games">前往经典模式添加</string>
+    <string name="handheld_never_played">尚未游玩</string>
+    <string name="handheld_hint_select">选择</string>
+    <string name="handheld_hint_launch">启动</string>
+    <string name="handheld_hint_fav">收藏</string>
+    <string name="handheld_hint_more">操作</string>
+    <string name="handheld_hint_filter">分类</string>
+    <string name="handheld_hint_menu">菜单</string>
+    <string name="handheld_pads_connected">%1$d 手柄</string>
+    <string name="handheld_game_count">%1$d 款游戏</string>
+</resources>
