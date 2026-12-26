@@ -1270,6 +1270,138 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             return drawerLayout;
                         }
 
+                        private VulkanRendererControls quickVk() {
+                            return xServerView instanceof VulkanRendererControls
+                                    ? (VulkanRendererControls) xServerView : null;
+                        }
+
+                        private void persistActiveGameExtra(String key, String value) {
+                            putActiveGameExtra(key, value);
+                            if (shortcut != null) shortcut.saveData();
+                            else if (container != null) container.saveData();
+                        }
+
+                        @Override
+                        public boolean isQuickVulkanControlsAvailable() {
+                            return quickVk() != null;
+                        }
+
+                        @Override
+                        public int getQuickFilterMode() {
+                            int v = safeParseInt(getGraphicsPreference("graphicsFilterMode"));
+                            return (v >= 2 && v <= 5) ? v : 0;
+                        }
+
+                        @Override
+                        public void onQuickSetFilterMode(int mode) {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) vk.setFilterMode(mode);
+                            persistActiveGameExtra("graphicsFilterMode", String.valueOf(mode));
+                        }
+
+                        @Override
+                        public int getQuickPostFXMode() {
+                            int v = safeParseInt(getGraphicsPreference("graphicsPostFXMode"));
+                            return (v >= 0 && v <= 4) ? v : 0;
+                        }
+
+                        @Override
+                        public void onQuickSetPostFXMode(int mode) {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) vk.setPostFXMode(mode);
+                            persistActiveGameExtra("graphicsPostFXMode", String.valueOf(mode));
+                        }
+
+                        @Override
+                        public int getQuickSharpness() {
+                            String raw = getGraphicsPreference("graphicsSharpness");
+                            try {
+                                float v = Float.parseFloat(raw);
+                                if (Float.isFinite(v)) return Math.round(Math.max(0f, Math.min(100f, v)));
+                            } catch (Throwable ignored) {}
+                            return 50;
+                        }
+
+                        @Override
+                        public void onQuickSetSharpness(int percent, boolean isFinal) {
+                            int clamped = Math.max(0, Math.min(100, percent));
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) vk.setSharpness(clamped / 100f);
+                            if (isFinal) persistActiveGameExtra("graphicsSharpness", String.valueOf(clamped));
+                        }
+
+                        @Override
+                        public boolean isQuickFrameGenEnabled() {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) return vk.isFrameGenerationRequested() || vk.isFrameGenerationEnabled();
+                            return "1".equals(getGraphicsPreference("frameGen"));
+                        }
+
+                        @Override
+                        public void onQuickSetFrameGenEnabled(boolean enabled) {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk == null) return;
+                            if (enabled && !"wfg".equals(vk.getFrameGenerationEngine())
+                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.Status.READY) {
+                                AppUtils.showToast(XServerDisplayActivity.this, "LSFG 需要先导入有效的 Lossless.dll");
+                                return;
+                            }
+                            if (vk.setFrameGenerationEnabled(enabled)) {
+                                persistActiveGameExtra("frameGen", enabled ? "1" : "0");
+                            }
+                        }
+
+                        @Override
+                        public String getQuickFrameGenEngine() {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null && vk.getFrameGenerationEngine() != null) {
+                                return vk.getFrameGenerationEngine();
+                            }
+                            String saved = getGraphicsPreference("frameGenEngine");
+                            return "wfg".equals(saved) ? "wfg" : "lsfg";
+                        }
+
+                        @Override
+                        public void onQuickSetFrameGenEngine(String engine) {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk == null) return;
+                            String next = "wfg".equals(engine) ? "wfg" : "lsfg";
+                            if (next.equals(vk.getFrameGenerationEngine())) return;
+                            boolean wasEnabled = vk.isFrameGenerationRequested() || vk.isFrameGenerationEnabled();
+                            if (wasEnabled && "lsfg".equals(next)
+                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.Status.READY) {
+                                AppUtils.showToast(XServerDisplayActivity.this, "LSFG 需要先导入有效的 Lossless.dll");
+                                return;
+                            }
+                            if (wasEnabled) vk.setFrameGenerationEnabled(false);
+                            vk.setFrameGenerationEngine(next);
+                            if (wasEnabled) vk.setFrameGenerationEnabled(true);
+                            persistActiveGameExtra("frameGenEngine", next);
+                        }
+
+                        @Override
+                        public int getQuickFrameGenMultiplier() {
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) return Math.max(2, Math.min(4, vk.getFrameGenerationMultiplier()));
+                            int m = safeParseInt(getGraphicsPreference("frameGenMultiplier"));
+                            return (m >= 2 && m <= 4) ? m : 2;
+                        }
+
+                        @Override
+                        public void onQuickSetFrameGenMultiplier(int multiplier) {
+                            int m = Math.max(2, Math.min(4, multiplier));
+                            VulkanRendererControls vk = quickVk();
+                            if (vk != null) {
+                                vk.setFrameGenerationSettings(m, vk.getFrameGenerationTargetRate(), vk.getFrameGenerationFlowScale());
+                            }
+                            persistActiveGameExtra("frameGenMultiplier", String.valueOf(m));
+                        }
+
+                        @Override
+                        public String getQuickSyncStatusLabel() {
+                            return com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.getSyncStatusLabel();
+                        }
+
                         @Override
                         public boolean isQuickHudEnabled() {
                             return modernHud != null && modernHud.isUserEnabled();
@@ -1302,6 +1434,31 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         @Override
                         public void onQuickResetControllers() {
                             if (winHandler != null) winHandler.releaseAllControllerInputs();
+                        }
+
+                        @Override
+                        public void onQuickOpenInputControls() {
+                            showInputControlsDialog();
+                        }
+
+                        @Override
+                        public void onQuickOpenPlayers() {
+                            showPlayersDialog();
+                        }
+
+                        @Override
+                        public void onQuickOpenGyro() {
+                            showGyroDialog();
+                        }
+
+                        @Override
+                        public void onQuickOpenVibration() {
+                            showVibrationDialog();
+                        }
+
+                        @Override
+                        public void onQuickOpenControllerTest() {
+                            showControllerTestDialog();
                         }
 
                         @Override
@@ -2171,7 +2328,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (xServerView instanceof VulkanXServerView) {
             ((VulkanXServerView) xServerView).applyRefreshRateHint(targetHz);
         }
-        boolean eco = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isEcoMode(userBaseFpsLimit, thermalFpsScalingEnabled);
+        boolean ecoStrict = shortcut != null
+                ? "1".equals(shortcut.getExtra("ecoStrictClocks", container != null ? container.getExtra("ecoStrictClocks", "0") : "0"))
+                : container != null && "1".equals(container.getExtra("ecoStrictClocks", "0"));
+        boolean eco = ecoStrict && com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isEcoMode(userBaseFpsLimit, thermalFpsScalingEnabled);
         com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySustainedPerformanceMode(this, eco);
     }
 
@@ -2709,12 +2869,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
             String wineSyncMode = shortcut != null
                     ? shortcut.getExtra("wineSyncMode", container.getExtra("wineSyncMode", "auto"))
                     : container.getExtra("wineSyncMode", "auto");
-            String negotiatedSync = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWineSyncNegotiation(envVars, wineSyncMode);
-            boolean usingNtSync = negotiatedSync != null && negotiatedSync.startsWith("ntsync");
+            com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWineSyncNegotiation(envVars, wineSyncMode);
 
             int activeFpsLimit = 0;
             boolean activeThermal = false;
-            boolean activeFg = false;
+            boolean ecoStrictClocks = false;
             try {
                 String fpsRaw = shortcut != null
                         ? shortcut.getExtra("nativeFpsLimit", container.getExtra("nativeFpsLimit", "0"))
@@ -2726,28 +2885,25 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             container.getExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, "0"))
                     : container.getExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, "0");
             activeThermal = "1".equals(thermalRaw);
-            String fgRaw = shortcut != null
-                    ? shortcut.getExtra("frameGen", container.getExtra("frameGen", "0"))
-                    : container.getExtra("frameGen", "0");
-            activeFg = "1".equals(fgRaw);
+            String strictRaw = shortcut != null
+                    ? shortcut.getExtra("ecoStrictClocks", container.getExtra("ecoStrictClocks", "0"))
+                    : container.getExtra("ecoStrictClocks", "0");
+            ecoStrictClocks = "1".equals(strictRaw);
 
             boolean ecoMode = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isEcoMode(activeFpsLimit, activeThermal);
-            boolean balancedMode = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isBalancedMode(activeFpsLimit, activeThermal);
-
             if (!envVars.has("WINE_FAST_YIELD")) {
-                // With kernel ntsync, threads wake directly in-kernel with ultra-low latency,
-                // so fast-yielding only burns extra CPU power.
-                envVars.put("WINE_FAST_YIELD", (usingNtSync || ecoMode || balancedMode) ? "0" : "1");
+                // Keep WINE_FAST_YIELD=1 by default so frame-time-locked games (e.g. PES replays)
+                // never drop into slow motion; only relax when strict eco clocks are requested.
+                envVars.put("WINE_FAST_YIELD", (ecoMode && ecoStrictClocks) ? "0" : "1");
             }
-            if (activeFpsLimit > 0 && !activeFg && !envVars.has("DXVK_FRAME_RATE")) {
-                envVars.put("DXVK_FRAME_RATE", String.valueOf(activeFpsLimit));
-            }
+            // Note: Do NOT auto-inject DXVK_FRAME_RATE alongside PresentExtension's FPS limiter.
+            // Double limiting causes frame-pacing drift and slow-motion replays on VSync-locked titles.
 
-            if (ecoMode) {
+            if (ecoMode && ecoStrictClocks) {
                 taskAffinityMask = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.computeEcoAffinityMask(taskAffinityMask);
                 taskAffinityMaskWoW64 = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.computeEcoAffinityMask(taskAffinityMaskWoW64);
             }
-            final boolean applyEcoSustained = ecoMode;
+            final boolean applyEcoSustained = ecoMode && ecoStrictClocks;
             final int initTargetFps = activeFpsLimit;
             runOnUiThread(() -> {
                 com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySustainedPerformanceMode(this, applyEcoSustained);
