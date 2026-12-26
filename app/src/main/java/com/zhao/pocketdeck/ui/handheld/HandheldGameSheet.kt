@@ -40,6 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -129,8 +131,15 @@ fun HandheldGameDetailSheet(
         mutableStateOf("1" == shortcut?.getExtra("autoPauseOnPadDisconnect", "0"))
     }
 
-    // Save history state
+    // Save history & location state
     var backups by remember(game.shortcutPath) { mutableStateOf<List<File>>(emptyList()) }
+    var customSaveFolders by remember(game.shortcutPath) { mutableStateOf<List<String>>(emptyList()) }
+    var detectedSaveRoots by remember(game.shortcutPath) { mutableStateOf<List<String>>(emptyList()) }
+    var newSaveFolderInput by remember(game.shortcutPath) { mutableStateOf("") }
+    var backupLocationInput by remember(game.shortcutPath) { mutableStateOf("") }
+    var perGameAutoBackup by remember(game.shortcutPath) {
+        mutableStateOf(shortcut != null && GameSaveManager.isAutoBackupEnabled(shortcut))
+    }
     var saveMessage by remember(game.shortcutPath) { mutableStateOf<String?>(null) }
     var saveBusy by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<File?>(null) }
@@ -138,7 +147,18 @@ fun HandheldGameDetailSheet(
 
     LaunchedEffect(activeTab, game.shortcutPath) {
         if (activeTab == GameSheetTab.SAVES && shortcut != null) {
-            backups = withContext(Dispatchers.IO) { GameSaveManager.listBackups(shortcut) }
+            val loaded = withContext(Dispatchers.IO) {
+                Triple(
+                    GameSaveManager.listBackups(shortcut),
+                    GameSaveManager.getSaveFolders(shortcut),
+                    GameSaveManager.getSaveRoots(shortcut)
+                )
+            }
+            backups = loaded.first
+            customSaveFolders = loaded.second
+            detectedSaveRoots = loaded.third
+            backupLocationInput = GameSaveManager.getBackupLocation(shortcut) ?: ""
+            perGameAutoBackup = GameSaveManager.isAutoBackupEnabled(shortcut)
         }
     }
 
@@ -449,6 +469,213 @@ fun HandheldGameDetailSheet(
                         if (shortcut == null) {
                             Text("未找到快捷方式对象", color = Color.White.copy(alpha = 0.7f))
                         } else {
+                            // 1. Per-game Auto Backup toggle
+                            SheetToggleRow(
+                                title = "退出时自动备份存档（本游戏）",
+                                subtitle = "正常退出自动保留最近 5 个版本，异常退出另存恢复候选",
+                                checked = perGameAutoBackup,
+                                accent = accent,
+                                onCheckedChange = { enabled ->
+                                    perGameAutoBackup = enabled
+                                    GameSaveManager.setAutoBackupEnabled(shortcut, enabled)
+                                    onGameSettingsChanged()
+                                }
+                            )
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+                            // 2. Save Folder Location Settings (Custom + Auto-detect)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.42f)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (customSaveFolders.isEmpty()) "存档目录（自动识别）" else "自定义存档目录（${customSaveFolders.size}）",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        enabled = !saveBusy,
+                                        onClick = {
+                                            saveBusy = true
+                                            scope.launch {
+                                                val roots = withContext(Dispatchers.IO) {
+                                                    GameSaveManager.rediscoverSaveRoots(shortcut)
+                                                }
+                                                detectedSaveRoots = roots
+                                                saveMessage = if (roots.isEmpty()) "未自动扫描到存档目录，请手动添加" else "已扫描到 ${roots.size} 个目录"
+                                                saveBusy = false
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("重新扫描", color = accent, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+
+                                val shownFolders = if (customSaveFolders.isNotEmpty()) customSaveFolders else detectedSaveRoots
+                                if (shownFolders.isEmpty()) {
+                                    Text(
+                                        text = "暂未识别到存档目录。请在下方输入 Windows 路径（例如 D:\\Games\\Foo\\Save 或 C:\\users\\xuser\\Documents\\MyGame）后点击「添加」。",
+                                        color = Color.White.copy(alpha = 0.60f),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                } else {
+                                    shownFolders.forEach { folder ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = folder,
+                                                color = Color.White.copy(alpha = 0.88f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (customSaveFolders.isNotEmpty()) {
+                                                TextButton(
+                                                    enabled = !saveBusy,
+                                                    onClick = {
+                                                        val updated = customSaveFolders.filterNot { it == folder }
+                                                        saveBusy = true
+                                                        scope.launch {
+                                                            val err = withContext(Dispatchers.IO) {
+                                                                runCatching {
+                                                                    GameSaveManager.setLocations(shortcut, updated, backupLocationInput.trim())
+                                                                }.exceptionOrNull()
+                                                            }
+                                                            if (err == null) {
+                                                                customSaveFolders = withContext(Dispatchers.IO) { GameSaveManager.getSaveFolders(shortcut) }
+                                                                detectedSaveRoots = withContext(Dispatchers.IO) { GameSaveManager.getSaveRoots(shortcut) }
+                                                                saveMessage = if (updated.isEmpty()) "已切回自动识别" else "已移除目录"
+                                                            } else {
+                                                                saveMessage = "保存失败: ${err.message}"
+                                                            }
+                                                            saveBusy = false
+                                                        }
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.Close, "移除", tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = newSaveFolderInput,
+                                        onValueChange = { newSaveFolderInput = it },
+                                        singleLine = true,
+                                        placeholder = { Text("D:\\Games\\Save", color = Color.White.copy(alpha = 0.40f)) },
+                                        label = { Text("添加存档目录") },
+                                        shape = HandheldGlass.InputShape,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = accent,
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                                            focusedLabelColor = accent,
+                                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                                            cursorColor = accent
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        enabled = !saveBusy && newSaveFolderInput.trim().isNotEmpty(),
+                                        onClick = {
+                                            val candidate = newSaveFolderInput.trim()
+                                            val updated = customSaveFolders + candidate
+                                            saveBusy = true
+                                            scope.launch {
+                                                val err = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        GameSaveManager.setLocations(shortcut, updated, backupLocationInput.trim())
+                                                    }.exceptionOrNull()
+                                                }
+                                                if (err == null) {
+                                                    newSaveFolderInput = ""
+                                                    customSaveFolders = withContext(Dispatchers.IO) { GameSaveManager.getSaveFolders(shortcut) }
+                                                    detectedSaveRoots = withContext(Dispatchers.IO) { GameSaveManager.getSaveRoots(shortcut) }
+                                                    saveMessage = "已添加存档目录"
+                                                } else {
+                                                    saveMessage = "添加失败: ${err.message}"
+                                                }
+                                                saveBusy = false
+                                            }
+                                        }
+                                    ) {
+                                        Text("添加", color = accent, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = backupLocationInput,
+                                        onValueChange = { backupLocationInput = it },
+                                        singleLine = true,
+                                        placeholder = { Text("留空默认 Winlator/Saves", color = Color.White.copy(alpha = 0.40f)) },
+                                        label = { Text("备份存放目录（可选）") },
+                                        shape = HandheldGlass.InputShape,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = accent,
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                                            focusedLabelColor = accent,
+                                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                                            cursorColor = accent
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        enabled = !saveBusy,
+                                        onClick = {
+                                            saveBusy = true
+                                            scope.launch {
+                                                val err = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        GameSaveManager.setLocations(shortcut, customSaveFolders, backupLocationInput.trim())
+                                                    }.exceptionOrNull()
+                                                }
+                                                if (err == null) {
+                                                    backups = withContext(Dispatchers.IO) { GameSaveManager.listBackups(shortcut) }
+                                                    saveMessage = "已保存备份存放位置"
+                                                } else {
+                                                    saveMessage = "保存失败: ${err.message}"
+                                                }
+                                                saveBusy = false
+                                            }
+                                        }
+                                    ) {
+                                        Text("保存", color = accent, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
