@@ -268,7 +268,7 @@ fun HandheldHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 8.dp)
         ) {
             HandheldTopBar(
                 activePage = activePage,
@@ -278,7 +278,7 @@ fun HandheldHomeScreen(
                 onSelectPage = actions.onSelectPage
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Smooth crossfade between native Compose pages
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -358,7 +358,7 @@ fun HandheldHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
             HandheldHintBar(
                 activePage = activePage,
@@ -602,7 +602,7 @@ private fun LibraryPageBody(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         when {
             loading -> {
@@ -626,9 +626,9 @@ private fun LibraryPageBody(
                     Column(
                         modifier = Modifier
                             .glassSurface(shape = HandheldGlass.PanelShape, fillAlpha = glassAlpha, accentTint = accent)
-                            .padding(horizontal = 32.dp, vertical = 24.dp),
+                            .padding(horizontal = 28.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(stringResource(R.string.handheld_empty_category), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         GlassPillButton(stringResource(R.string.handheld_tab_all), Icons.Outlined.Apps, accent, true, glassAlpha) {
@@ -649,12 +649,13 @@ private fun LibraryPageBody(
                     )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(4.dp))
 
                 HandheldCardCarousel(
                     games = filteredGames,
                     selectedIndex = safeIndex,
                     accent = accent,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     onSelect = actions.onSelectIndex,
                     onLaunch = actions.onLaunch
                 )
@@ -743,10 +744,10 @@ private fun HandheldTopBar(
         // Unified top-level glass navigation bar (LB / RB)
         Row(
             modifier = Modifier
-                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.90f)
-                .padding(4.dp),
+                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.88f)
+                .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             HandheldPage.values().forEach { page ->
                 val selected = page == activePage
@@ -760,20 +761,20 @@ private fun HandheldTopBar(
                     modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
                     else Modifier.clip(HandheldGlass.PillShape))
                         .clickable { onSelectPage(page) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.80f),
-                        modifier = Modifier.size(16.dp)
+                        tint = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.82f),
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = page.label,
-                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
+                        fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
@@ -783,33 +784,33 @@ private fun HandheldTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        // Status capsule
+        // Status capsule (compact)
         Row(
             modifier = Modifier
-                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.86f)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.84f)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (status.connectedPads > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Outlined.SportsEsports, null, tint = accent, modifier = Modifier.size(16.dp))
-                    Text(stringResource(R.string.handheld_pads_connected, status.connectedPads), color = Color.White.copy(alpha = 0.90f), style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(Icons.Outlined.SportsEsports, null, tint = accent, modifier = Modifier.size(14.dp))
+                    Text(stringResource(R.string.handheld_pads_connected, status.connectedPads), color = Color.White.copy(alpha = 0.90f), fontSize = 11.sp)
                 }
             }
             if (status.batteryPercent >= 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Icon(
                         if (status.batteryCharging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd,
                         null,
                         tint = if (status.batteryCharging) Color(0xFF7CE38B) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Text("${status.batteryPercent}%", color = Color.White.copy(alpha = 0.90f), style = MaterialTheme.typography.labelMedium)
+                    Text("${status.batteryPercent}%", color = Color.White.copy(alpha = 0.90f), fontSize = 11.sp)
                 }
             }
             if (status.clockText.isNotEmpty()) {
-                Text(status.clockText, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(status.clockText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -818,17 +819,17 @@ private fun HandheldTopBar(
 @Composable
 private fun SmallFilterPill(label: String, selected: Boolean, accent: Color, glassAlpha: Float, onClick: () -> Unit) {
     val mod = if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.72f, topHighlightAlpha = 0.22f)
+    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.70f, topHighlightAlpha = 0.22f)
     Box(
         modifier = mod
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.84f),
-            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
@@ -838,12 +839,12 @@ private fun SmallFilterPill(label: String, selected: Boolean, accent: Color, gla
 private fun GlassIconButton(icon: ImageVector, contentDescription: String, glassAlpha: Float, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(30.dp)
             .glassSurface(shape = CircleShape, fillAlpha = glassAlpha * 0.86f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -857,9 +858,9 @@ private fun HeroInfoBand(
     onMore: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         AnimatedContent(
             targetState = game,
@@ -867,35 +868,34 @@ private fun HeroInfoBand(
             modifier = Modifier.weight(1f),
             label = "heroInfo"
         ) { current ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = current.name,
                     color = Color.White,
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
+                    fontSize = 19.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 320.dp)
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     InfoGlassChip(current.rendererLabel, glassAlpha, accentTint = accent)
                     if (current.containerName.isNotEmpty()) InfoGlassChip(current.containerName, glassAlpha)
                     if (current.playtimeMillis > 0L) InfoGlassChip(formatPlaytimeCompact(current.playtimeMillis), glassAlpha)
-                    InfoGlassChip(
-                        if (current.lastRunAt > 0L) formatLastPlayed(current.lastRunAt)
-                        else stringResource(R.string.handheld_never_played),
-                        glassAlpha
-                    )
-                    if (current.hasLastGoodSnapshot) InfoGlassChip("已存快照", glassAlpha, accentTint = Color(0xFF7CE38B))
+                    if (current.hasLastGoodSnapshot) InfoGlassChip("快照", glassAlpha, accentTint = Color(0xFF7CE38B))
                 }
             }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             GlassPillButton(stringResource(R.string.handheld_play), Icons.Outlined.PlayArrow, accent, true, glassAlpha, onLaunch)
             GlassIconButton(
@@ -914,18 +914,18 @@ private fun InfoGlassChip(text: String, glassAlpha: Float, accentTint: Color? = 
     Text(
         text = text,
         color = Color.White.copy(alpha = 0.88f),
-        style = MaterialTheme.typography.labelSmall,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .glassSurface(
                 shape = HandheldGlass.PillShape,
-                fillAlpha = glassAlpha * 0.72f,
-                topHighlightAlpha = 0.24f,
+                fillAlpha = glassAlpha * 0.68f,
+                topHighlightAlpha = 0.22f,
                 accentTint = accentTint
             )
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     )
 }
 
@@ -939,16 +939,16 @@ private fun GlassPillButton(
     onClick: () -> Unit
 ) {
     val modifier = if (primary) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.90f)
+    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.88f)
     Row(
         modifier = modifier
             .clickable(onClick = onClick)
-            .padding(horizontal = if (primary) 22.dp else 16.dp, vertical = 10.dp),
+            .padding(horizontal = if (primary) 14.dp else 10.dp, vertical = if (primary) 6.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(icon, null, tint = if (primary) Color(0xFF0A0D14) else Color.White, modifier = Modifier.size(19.dp))
-        Text(text, color = if (primary) Color(0xFF0A0D14) else Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        Icon(icon, null, tint = if (primary) Color(0xFF0A0D14) else Color.White, modifier = Modifier.size(15.dp))
+        Text(text, color = if (primary) Color(0xFF0A0D14) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -957,13 +957,20 @@ private fun HandheldCardCarousel(
     games: List<HandheldGameEntry>,
     selectedIndex: Int,
     accent: Color,
+    modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
     onLaunch: (HandheldGameEntry) -> Unit
 ) {
     val listState = rememberLazyListState()
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val cardHeight = (maxWidth * 0.23f).coerceIn(160.dp, 240.dp)
-        val cardWidth = cardHeight * 0.72f
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        // Compute large, dramatic 2:3 poster sizes from available vertical height
+        val heightDriven = maxHeight * 0.84f
+        val widthDriven = maxWidth * 0.34f
+        val cardHeight = minOf(heightDriven, widthDriven / 0.70f).coerceIn(190.dp, 320.dp)
+        val cardWidth = cardHeight * 0.70f
         val sidePadding = ((maxWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
 
         LaunchedEffect(selectedIndex, games.size) {
@@ -974,8 +981,8 @@ private fun HandheldCardCarousel(
 
         LazyRow(
             state = listState,
-            contentPadding = PaddingValues(horizontal = sidePadding, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(horizontal = sidePadding, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -999,12 +1006,12 @@ private fun HandheldGameCard(
     onClick: () -> Unit
 ) {
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.11f else 0.92f,
+        targetValue = if (selected) 1.09f else 0.90f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "cardScale"
     )
-    val cardAlpha by animateFloatAsState(if (selected) 1f else 0.70f, tween(220), label = "cardAlpha")
-    val borderWidth by animateDpAsState(if (selected) 2.5.dp else 1.dp, tween(200), label = "cardBorder")
+    val cardAlpha by animateFloatAsState(if (selected) 1f else 0.78f, tween(220), label = "cardAlpha")
+    val borderWidth by animateDpAsState(if (selected) 2.2.dp else 1.dp, tween(200), label = "cardBorder")
 
     val artBitmap by produceState<Bitmap?>(
         initialValue = game.cardArtPath?.let { LibraryImageCache.peek(LibraryImageCache.thumbnailKeyFor(it)) } ?: game.fallbackIcon,
@@ -1019,9 +1026,9 @@ private fun HandheldGameCard(
     }
 
     val borderBrush = if (selected) {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.88f), accent.copy(alpha = 0.95f), Color.White.copy(alpha = 0.55f)))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.92f), accent.copy(alpha = 0.95f), Color.White.copy(alpha = 0.55f)))
     } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f)))
     }
 
     Box(
@@ -1032,7 +1039,7 @@ private fun HandheldGameCard(
                 scaleX = scale
                 scaleY = scale
                 alpha = cardAlpha
-                shadowElevation = if (selected) 28f else 6f
+                shadowElevation = if (selected) 32f else 8f
                 shape = HandheldGlass.CardShape
                 clip = false
             }
@@ -1103,10 +1110,10 @@ private fun HandheldHintBar(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
         Row(
             modifier = Modifier
-                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.82f, topHighlightAlpha = 0.22f)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.72f, topHighlightAlpha = 0.18f)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HintChip("LB / RB", "切换页面", onClick = onCyclePage)
             if (activePage == HandheldPage.LIBRARY) {
