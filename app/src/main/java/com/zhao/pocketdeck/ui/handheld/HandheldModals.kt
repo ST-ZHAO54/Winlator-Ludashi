@@ -21,10 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,17 +37,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zhao.pocketdeck.container.ContainerManager
+import java.io.File
 
 @Immutable
 data class HandheldCreateContainerRequest(
@@ -386,6 +397,7 @@ fun HandheldAddGameModal(
         mutableStateOf(guessed)
     }
     var renderer by remember { mutableStateOf("vulkan") }
+    var showWineExeBrowser by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -516,12 +528,21 @@ fun HandheldAddGameModal(
                         )
                         Box(
                             modifier = Modifier
-                                .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.56f)
-                                .clickable(onClick = onPickExeFile)
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                .accentGlassSurface(accent, HandheldGlass.ActionButtonShape)
+                                .clickable { showWineExeBrowser = true }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("浏览", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                            Text("盘符", color = Color(0xFF0A0D14), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.56f)
+                                .clickable(onClick = onPickExeFile)
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("系统", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                         }
                     }
 
@@ -580,6 +601,24 @@ fun HandheldAddGameModal(
                 }
             }
         }
+    }
+
+    if (showWineExeBrowser && selectedContainerId > 0) {
+        PocketDeckWineExeBrowser(
+            containerId = selectedContainerId,
+            accent = accent,
+            onDismiss = { showWineExeBrowser = false },
+            onPickExe = { wineExePath ->
+                showWineExeBrowser = false
+                exePath = wineExePath
+                if (gameName.isBlank()) {
+                    gameName = wineExePath
+                        .substringAfterLast('/')
+                        .substringAfterLast('\\')
+                        .substringBeforeLast('.')
+                }
+            }
+        )
     }
 }
 
@@ -674,4 +713,182 @@ fun HandheldTextInputModal(
         }
     }
 }
+
+/**
+ * In-app Wine drive browser for picking a PC game executable (.exe) directly from
+ * the selected container's C:, D:, E:, ... drives without relying on Android SAF URI mapping.
+ */
+@Composable
+private fun PocketDeckWineExeBrowser(
+    containerId: Int,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onPickExe: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val driveRoots = remember(containerId) {
+        runCatching {
+            val container = ContainerManager(context).getContainerById(containerId)
+            val wineDir = container?.let { File(it.rootDir, ".wine") }
+            val list = ArrayList<Pair<Char, File>>()
+            if (wineDir != null) {
+                val driveC = File(wineDir, "drive_c")
+                if (driveC.isDirectory) list.add('C' to driveC)
+                for (letter in 'D'..'Z') {
+                    val target = File(wineDir, "dosdevices/${letter.lowercaseChar()}:")
+                    if (target.isDirectory) list.add(letter to target)
+                }
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    var selectedLetter by remember(driveRoots) { mutableStateOf(driveRoots.firstOrNull()?.first ?: 'C') }
+    val segments = remember(containerId) { mutableStateListOf<String>() }
+    val rootDir = remember(driveRoots, selectedLetter) {
+        driveRoots.firstOrNull { it.first == selectedLetter }?.second
+    }
+    val currentDir = remember(rootDir, segments.toList()) {
+        rootDir?.let { segments.fold(it) { dir, name -> File(dir, name) } }
+    }
+    val entries = remember(currentDir) {
+        currentDir?.listFiles()
+            ?.filter { it.isDirectory || it.name.endsWith(".exe", ignoreCase = true) }
+            ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+            .orEmpty()
+    }
+    val displayPath = if (segments.isEmpty()) "$selectedLetter:/" else "$selectedLetter:/" + segments.joinToString("/")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141A26),
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.88f),
+        title = { Text("从 Wine 盘符选择 .exe", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (driveRoots.isEmpty()) {
+                    Text("未找到该容器的可用盘符。", color = Color(0xFFFF8A80))
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        driveRoots.forEach { (letter, _) ->
+                            val selected = letter == selectedLetter
+                            Box(
+                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.50f))
+                                    .clickable {
+                                        selectedLetter = letter
+                                        segments.clear()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "$letter:",
+                                    color = if (selected) Color(0xFF0A0D14) else Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.42f)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        enabled = segments.isNotEmpty(),
+                        onClick = { if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "上一级",
+                            tint = if (segments.isNotEmpty()) accent else Color.White.copy(alpha = 0.3f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = displayPath,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (entries.isEmpty()) {
+                        Text(
+                            text = "此目录下没有子文件夹或 .exe 文件。",
+                            color = Color.White.copy(alpha = 0.58f),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        entries.forEach { file ->
+                            val isDir = file.isDirectory
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(HandheldGlass.ActionButtonShape)
+                                    .clickable {
+                                        if (isDir) {
+                                            segments.add(file.name)
+                                        } else {
+                                            val winePath = if (segments.isEmpty()) {
+                                                "$selectedLetter:/${file.name}"
+                                            } else {
+                                                "$selectedLetter:/" + segments.joinToString("/") + "/${file.name}"
+                                            }
+                                            onPickExe(winePath)
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isDir) Icons.Outlined.Folder else Icons.Outlined.PlayArrow,
+                                    contentDescription = null,
+                                    tint = if (isDir) accent else Color(0xFF7CE38B),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = file.name,
+                                    color = if (isDir) Color.White else Color(0xFF7CE38B),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isDir) FontWeight.Normal else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = Color.White.copy(alpha = 0.72f))
+            }
+        }
+    )
+}
+
 

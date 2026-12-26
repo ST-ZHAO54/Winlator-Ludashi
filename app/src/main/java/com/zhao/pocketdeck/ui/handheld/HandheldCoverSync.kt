@@ -216,7 +216,93 @@ object HandheldCoverSync {
         Log.w(TAG, "SteamGridDB grid failed ($gameId, $dimensions): ${it.message}")
     }.getOrNull()
 
-    private fun searchSteamStoreAppId(query: String, lang: String, cc: String): Int? = runCatching {
+    data class CoverCandidate(
+        val url: String,
+        val title: String,
+        val source: String
+    )
+
+    /** Search SteamGridDB + Steam Store and return up to 9 vertical/poster artwork candidates. */
+    fun searchCoverCandidates(context: Context, rawQuery: String): List<CoverCandidate> {
+        val query = cleanGameTitle(rawQuery)
+        if (query.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val results = ArrayList<CoverCandidate>()
+
+        fun addCandidate(url: String?, title: String, source: String) {
+            if (url.isNullOrBlank() || !seen.add(url)) return
+            results.add(CoverCandidate(url, title, source))
+        }
+
+        // 1. SteamGridDB (up to 6 vertical grids)
+        val sgKey = resolveSteamGridKey(context)
+        if (sgKey.isNotEmpty()) {
+            val gameId = searchSteamGridGameId(sgKey, query)
+                ?: if (query != rawQuery.trim()) searchSteamGridGameId(sgKey, rawQuery.trim()) else null
+            if (gameId != null) {
+                runCatching {
+                    val resp = steamGridApi.getGridsByGameId("Bearer $sgKey", gameId, null, "600x900", "static").execute()
+                    resp.body()?.data?.take(6)?.forEach { grid ->
+                        addCandidate(grid.url, query, "SteamGridDB")
+                    }
+                }
+            }
+        }
+
+        // 2. Steam Store search (Chinese + English, up to 4 games)
+        val steamApps = searchSteamStoreItems(query, "schinese", "CN")
+            .ifEmpty { searchSteamStoreItems(query, "english", "US") }
+        steamApps.take(4).forEach { (appId, name) ->
+            addCandidate(
+                "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/library_600x900.jpg",
+                name,
+                "Steam"
+            )
+            addCandidate(
+                "https://cdn.cloudflare.steamstatic.com/steam/apps/$appId/header.jpg",
+                "$name (横图)",
+                "Steam"
+            )
+        }
+        return results.take(9)
+    }
+
+    /** Decode a downscaled preview bitmap for the cover picker grid. */
+    fun loadPreviewBitmap(url: String): Bitmap? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 10000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "PocketDeck/1.0")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 640) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    /** Download and apply a chosen candidate as the game's canonical cover artwork. */
+    fun applyCoverCandidate(shortcutPath: String, url: String): Boolean {
+        val baseName = FileUtils.getBasename(shortcutPath)
+        val coverFile = File(getArtworkDir("covers"), "$baseName.png")
+        val ok = downloadAndSavePng(url, coverFile)
+        if (ok) {
+            val staleBanner = File(getArtworkDir("banners"), "$baseName.png")
+            if (staleBanner.isFile) staleBanner.delete()
+            LibraryImageCache.notifyArtworkChanged()
+        }
+        return ok
+    }
+
+    private fun searchSteamStoreItems(query: String, lang: String, cc: String): List<Pair<Int, String>> = runCatching {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val url = "https://store.steampowered.com/api/storesearch/?term=$encoded&l=$lang&cc=$cc"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -226,17 +312,23 @@ object HandheldCoverSync {
             setRequestProperty("User-Agent", "PocketDeck/1.0")
         }
         try {
-            if (conn.responseCode !in 200..299) return@runCatching null
+            if (conn.responseCode !in 200..299) return@runCatching emptyList()
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val items = JSONObject(body).optJSONArray("items") ?: return@runCatching null
-            if (items.length() == 0) return@runCatching null
-            items.getJSONObject(0).optInt("id", -1).takeIf { it > 0 }
+            val items = JSONObject(body).optJSONArray("items") ?: return@runCatching emptyList()
+            val out = ArrayList<Pair<Int, String>>()
+            for (i in 0 until items.length().coerceAtMost(6)) {
+                val obj = items.getJSONObject(i)
+                val id = obj.optInt("id", -1)
+                if (id > 0) out.add(id to obj.optString("name", query))
+            }
+            out
         } finally {
             conn.disconnect()
         }
-    }.onFailure {
-        Log.w(TAG, "Steam Store search failed for '$query': ${it.message}")
-    }.getOrNull()
+    }.getOrDefault(emptyList())
+
+    private fun searchSteamStoreAppId(query: String, lang: String, cc: String): Int? =
+        searchSteamStoreItems(query, lang, cc).firstOrNull()?.first
 
     private fun downloadAndSavePng(url: String, destFile: File): Boolean = runCatching {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

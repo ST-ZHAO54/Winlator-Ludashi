@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -65,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,6 +155,7 @@ fun HandheldGameDetailSheet(
     var pendingRestore by remember { mutableStateOf<File?>(null) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
     var showWineBrowser by remember { mutableStateOf(false) }
+    var showCoverPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, game.shortcutPath) {
         if (activeTab == GameSheetTab.SAVES && shortcut != null) {
@@ -334,10 +338,10 @@ fun HandheldGameDetailSheet(
                         ) {
                             SheetActionRowButton(
                                 icon = Icons.Outlined.Refresh,
-                                text = "自动抓取封面",
+                                text = "搜封面选图",
                                 accent = accent,
                                 modifier = Modifier.weight(1f),
-                                onClick = onAutoFetchCover
+                                onClick = { showCoverPicker = true }
                             )
                             SheetActionRowButton(
                                 icon = Icons.Outlined.Image,
@@ -387,6 +391,41 @@ fun HandheldGameDetailSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = onOpenFullSettings
                             )
+
+                            // One-tap 3-tier power/performance presets
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("一键能耗模式", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val modes = listOf(
+                                        Triple("续航 (30FPS)", 30, true),
+                                        Triple("均衡 (45FPS)", 45, true),
+                                        Triple("性能 (不限帧)", 0, false)
+                                    )
+                                    modes.forEach { (label, targetFps, targetThermal) ->
+                                        val active = fpsLimit == targetFps && thermalEnabled == targetThermal
+                                        Box(
+                                            modifier = (if (active) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                            else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.48f))
+                                                .clickable {
+                                                    fpsLimit = targetFps
+                                                    thermalEnabled = targetThermal
+                                                    shortcut.putExtra("nativeFpsLimit", targetFps.toString())
+                                                    shortcut.putExtra(FpsLimiterControl.EXTRA_THERMAL_SCALING, if (targetThermal) "1" else "0")
+                                                    shortcut.saveData()
+                                                    onGameSettingsChanged()
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (active) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.88f),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
 
@@ -871,6 +910,19 @@ fun HandheldGameDetailSheet(
         )
     }
 
+    if (showCoverPicker) {
+        HandheldCoverPickerModal(
+            initialQuery = HandheldCoverSync.cleanGameTitle(game.name),
+            shortcutPath = game.shortcutPath,
+            accent = accent,
+            onDismiss = { showCoverPicker = false },
+            onApplied = {
+                showCoverPicker = false
+                onGameSettingsChanged()
+            }
+        )
+    }
+
     pendingDelete?.let { file ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -1146,4 +1198,208 @@ private fun PocketDeckWineFolderBrowser(
         }
     )
 }
+
+/**
+ * Multi-candidate online cover search & picker modal.
+ * Lets the user customize the search keyword (e.g. English/full game title),
+ * preview live candidates from SteamGridDB + Steam Store, and apply with one tap.
+ */
+@Composable
+private fun HandheldCoverPickerModal(
+    initialQuery: String,
+    shortcutPath: String,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onApplied: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var searchToken by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var applyingUrl by remember { mutableStateOf<String?>(null) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var candidates by remember { mutableStateOf<List<HandheldCoverSync.CoverCandidate>>(emptyList()) }
+
+    LaunchedEffect(searchToken) {
+        val term = query.trim()
+        if (term.isEmpty()) return@LaunchedEffect
+        loading = true
+        statusText = null
+        val found = withContext(Dispatchers.IO) {
+            HandheldCoverSync.searchCoverCandidates(context, term)
+        }
+        candidates = found
+        loading = false
+        if (found.isEmpty()) statusText = "未找到匹配封面，请尝试改成英文名或更短的关键词"
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (applyingUrl == null) onDismiss() },
+        containerColor = Color(0xFF141A26),
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.88f),
+        title = { Text("搜封面选图", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        label = { Text("搜索关键词") },
+                        placeholder = { Text("例如：Pro Evolution Soccer 2017") },
+                        shape = HandheldGlass.InputShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = accent,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                            focusedLabelColor = accent,
+                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                            cursorColor = accent
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        enabled = !loading && applyingUrl == null && query.trim().isNotEmpty(),
+                        onClick = { searchToken++ }
+                    ) {
+                        Text("搜索", color = accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                statusText?.let {
+                    Text(it, color = Color(0xFFFFB74D), style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (loading) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = accent)
+                    }
+                } else if (candidates.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        candidates.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { candidate ->
+                                    CoverCandidateCard(
+                                        candidate = candidate,
+                                        applying = applyingUrl == candidate.url,
+                                        accent = accent,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (applyingUrl != null) return@CoverCandidateCard
+                                            applyingUrl = candidate.url
+                                            statusText = null
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.IO) {
+                                                    HandheldCoverSync.applyCoverCandidate(shortcutPath, candidate.url)
+                                                }
+                                                applyingUrl = null
+                                                if (ok) onApplied()
+                                                else statusText = "下载封面失败，请换一张重试"
+                                            }
+                                        }
+                                    )
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(enabled = applyingUrl == null, onClick = onDismiss) {
+                Text("关闭", color = Color.White.copy(alpha = 0.72f))
+            }
+        }
+    )
+}
+
+@Composable
+private fun CoverCandidateCard(
+    candidate: HandheldCoverSync.CoverCandidate,
+    applying: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val preview by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = candidate.url) {
+        value = withContext(Dispatchers.IO) { HandheldCoverSync.loadPreviewBitmap(candidate.url) }
+    }
+    Column(
+        modifier = modifier
+            .clip(HandheldGlass.InnerCardShape)
+            .background(Color(0xFF1D2434))
+            .clickable(onClick = onClick)
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(HandheldGlass.InnerCardShape)
+                .background(Color(0xFF0E131D)),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = preview
+            if (bmp != null && !bmp.isRecycled) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = candidate.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = accent.copy(alpha = 0.75f)
+                )
+            }
+            if (applying) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color(0x99000000)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp,
+                        color = accent
+                    )
+                }
+            }
+        }
+        Text(
+            text = candidate.source,
+            color = Color.White.copy(alpha = 0.72f),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 
