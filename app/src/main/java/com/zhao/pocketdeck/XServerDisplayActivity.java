@@ -434,8 +434,32 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 (view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
         drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+            private float lastAppliedBlur = -1f;
+
+            private void setBackdropBlur(float radiusPx) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+                View content = drawerLayout.getChildAt(0);
+                if (content == null) return;
+                if (radiusPx <= 0.5f) {
+                    if (lastAppliedBlur != 0f) {
+                        content.setRenderEffect(null);
+                        lastAppliedBlur = 0f;
+                    }
+                } else if (Math.abs(radiusPx - lastAppliedBlur) >= 1.5f) {
+                    content.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                            radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP));
+                    lastAppliedBlur = radiusPx;
+                }
+            }
+
+            @Override
+            public void onDrawerSlide(View drawerView, float slideOffset) {
+                setBackdropBlur(slideOffset * 24f);
+            }
+
             @Override
             public void onDrawerOpened(View drawerView) {
+                setBackdropBlur(24f);
                 // The menu owns the controller while it is open: nothing held stays applied in the game.
                 if (winHandler != null) winHandler.neutralizeControllers();
                 if (modernSidebar != null) modernSidebar.onOpened(isPaused);
@@ -444,6 +468,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
             @Override
             public void onDrawerClosed(View drawerView) {
+                setBackdropBlur(0f);
                 if (modernSidebar != null) modernSidebar.onClosed();
                 hideAllSidebarPanels();
             }
@@ -1513,11 +1538,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (environment != null) {
-            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                drawerLayout.closeDrawers();
+        if (environment != null && drawerLayout != null) {
+            if (!drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.openDrawer(GravityCompat.START);
             } else {
-                getOrCreateQuickPanel().toggle();
+                drawerLayout.closeDrawers();
             }
         }
     }
@@ -2356,7 +2381,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (xServerView != null) {
             xServerView.setFpsLimit(effectiveLimit);
         }
-        if (!"0".equals(getGraphicsPreference("dynamicRefreshRate"))) {
+        if ("1".equals(getGraphicsPreference("dynamicRefreshRate"))) {
             boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
             float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, effectiveLimit, highRefresh);
             com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
@@ -2942,9 +2967,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
             final boolean applyEcoSustained = ecoMode && ecoStrictClocks;
             final int initTargetFps = activeFpsLimit;
+            final boolean dynamicRefreshOptIn = "1".equals(getGraphicsPreference("dynamicRefreshRate"));
             runOnUiThread(() -> {
                 com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySustainedPerformanceMode(this, applyEcoSustained);
-                if (initTargetFps > 0) {
+                if (dynamicRefreshOptIn && initTargetFps > 0) {
                     boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
                     float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, initTargetFps, highRefresh);
                     com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
@@ -3229,10 +3255,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         touchpadView.setSensitivity(globalCursorSpeed);
         touchpadView.setMouseEnabled(!isMouseDisabled);
         touchpadView.setFourFingersTapCallback(() -> {
-            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                drawerLayout.closeDrawers();
-            } else {
-                getOrCreateQuickPanel().toggle();
+            if (drawerLayout != null && !drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.openDrawer(GravityCompat.START);
             }
         });
 

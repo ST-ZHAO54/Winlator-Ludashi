@@ -86,25 +86,17 @@ public final class PocketDeckPowerOptimizer {
             return "fsync-user";
         }
 
-        if (isNtSyncAvailable()) {
-            enableNtSync(envVars);
-            Log.i(TAG, "Wine sync negotiated: ntsync (/dev/ntsync accessible)");
-            return "ntsync";
-        }
-
-        if (isFsyncKernelSupported()) {
-            envVars.put("WINENTSYNC", "0");
-            envVars.put("PROTON_USE_NTSYNC", "0");
-            envVars.put("WINEFSYNC", "1");
-            envVars.put("WINEESYNC", "0");
-            Log.i(TAG, "Wine sync negotiated: fsync (kernel supports futex_waitv)");
-            return "fsync";
-        }
-
+        // In "auto" mode, preserve proven WINEESYNC=1 by default so containers whose bundled
+        // Wine binary lacks ntsync/fsync patches never silently drop to slow wineserver IPC
+        // (which causes slow-motion replays in VSync/frame-time-locked titles like PES 2017).
+        // Users can still opt into ntsync or fsync explicitly per-container or per-game.
+        envVars.put("WINENTSYNC", "0");
+        envVars.put("PROTON_USE_NTSYNC", "0");
+        envVars.put("WINEFSYNC", "0");
         if (!envVars.has("WINEESYNC")) {
             envVars.put("WINEESYNC", "1");
         }
-        Log.i(TAG, "Wine sync negotiated: esync (fallback)");
+        Log.i(TAG, "Wine sync auto default: esync (explicit ntsync/fsync available in settings)");
         return "esync";
     }
 
