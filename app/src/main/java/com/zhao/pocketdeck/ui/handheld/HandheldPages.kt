@@ -80,7 +80,8 @@ data class HandheldContainerEntry(
     val dxWrapper: String,
     val cpuList: String,
     val emulator: String = "FEXCore",
-    val audioDriver: String = "alsa-oboe"
+    val audioDriver: String = "alsa-oboe",
+    val wineSyncMode: String = "auto"
 )
 
 @Immutable

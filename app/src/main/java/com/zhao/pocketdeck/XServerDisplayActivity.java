@@ -1261,6 +1261,41 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         }
 
                         @Override
+                        public boolean isQuickDynamicRefreshEnabled() {
+                            return !"0".equals(getGraphicsPreference("dynamicRefreshRate"));
+                        }
+
+                        @Override
+                        public void onQuickSetDynamicRefreshEnabled(boolean enabled) {
+                            persistActiveGameExtra("dynamicRefreshRate", enabled ? "1" : "0");
+                            if (!enabled) {
+                                boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
+                                float hz = highRefresh ? pickHighestRefreshRate() : 60f;
+                                com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(XServerDisplayActivity.this, hz);
+                                refreshRate = hz;
+                                if (xServerView instanceof VulkanXServerView) {
+                                    ((VulkanXServerView) xServerView).applyRefreshRateHint(hz);
+                                }
+                            } else {
+                                lastAppliedEffectiveFpsLimit = Integer.MIN_VALUE;
+                                applyEffectiveFpsLimitIfChanged(userBaseFpsLimit);
+                            }
+                        }
+
+                        @Override
+                        public String getQuickWineSyncMode() {
+                            String raw = shortcut != null
+                                    ? shortcut.getExtra("wineSyncMode", container != null ? container.getExtra("wineSyncMode", "auto") : "auto")
+                                    : container != null ? container.getExtra("wineSyncMode", "auto") : "auto";
+                            return (raw == null || raw.isEmpty()) ? "auto" : raw;
+                        }
+
+                        @Override
+                        public void onQuickSetWineSyncMode(String mode) {
+                            persistActiveGameExtra("wineSyncMode", mode);
+                        }
+
+                        @Override
                         public float[] getQuickHudSummary() {
                             return modernHud != null ? modernHud.getSessionSummary() : null;
                         }
@@ -2321,12 +2356,14 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (xServerView != null) {
             xServerView.setFpsLimit(effectiveLimit);
         }
-        boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
-        float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, effectiveLimit, highRefresh);
-        com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
-        refreshRate = targetHz;
-        if (xServerView instanceof VulkanXServerView) {
-            ((VulkanXServerView) xServerView).applyRefreshRateHint(targetHz);
+        if (!"0".equals(getGraphicsPreference("dynamicRefreshRate"))) {
+            boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
+            float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, effectiveLimit, highRefresh);
+            com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
+            refreshRate = targetHz;
+            if (xServerView instanceof VulkanXServerView) {
+                ((VulkanXServerView) xServerView).applyRefreshRateHint(targetHz);
+            }
         }
         boolean ecoStrict = shortcut != null
                 ? "1".equals(shortcut.getExtra("ecoStrictClocks", container != null ? container.getExtra("ecoStrictClocks", "0") : "0"))

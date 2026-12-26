@@ -63,7 +63,8 @@ data class HandheldCreateContainerRequest(
     val emulator: String,
     val graphicsDriver: String,
     val dxWrapper: String,
-    val audioDriver: String
+    val audioDriver: String,
+    val wineSyncMode: String = "auto"
 )
 
 /**
@@ -84,7 +85,8 @@ fun HandheldCreateContainerModal(
     initialEmulator: String = "FEXCore",
     initialGraphicsDriver: String = "wrapper",
     initialDxWrapper: String = "dxvk+vkd3d",
-    initialAudioDriver: String = "alsa-oboe"
+    initialAudioDriver: String = "alsa-oboe",
+    initialWineSyncMode: String = "auto"
 ) {
     var name by remember(defaultName) { mutableStateOf(defaultName) }
     var screenSize by remember(initialScreenSize) { mutableStateOf(initialScreenSize) }
@@ -92,6 +94,7 @@ fun HandheldCreateContainerModal(
     var graphicsDriver by remember(initialGraphicsDriver) { mutableStateOf(initialGraphicsDriver) }
     var dxWrapper by remember(initialDxWrapper) { mutableStateOf(initialDxWrapper) }
     var audioDriver by remember(initialAudioDriver) { mutableStateOf(initialAudioDriver) }
+    var wineSyncMode by remember(initialWineSyncMode) { mutableStateOf(initialWineSyncMode) }
 
     Box(
         modifier = Modifier
@@ -194,6 +197,10 @@ fun HandheldCreateContainerModal(
                 OptionChipGroup("音频后端", listOf("alsa-oboe", "pulseaudio"), audioDriver, accent, creating) {
                     audioDriver = it
                 }
+                val syncStatus = remember { com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.getSyncStatusLabel() }
+                OptionChipGroup("Wine 同步后端（内核：$syncStatus）", listOf("auto", "ntsync", "fsync", "esync"), wineSyncMode, accent, creating) {
+                    wineSyncMode = it
+                }
             }
 
             if (creating) {
@@ -231,7 +238,8 @@ fun HandheldCreateContainerModal(
                                     emulator = emulator,
                                     graphicsDriver = graphicsDriver,
                                     dxWrapper = dxWrapper,
-                                    audioDriver = audioDriver
+                                    audioDriver = audioDriver,
+                                    wineSyncMode = wineSyncMode
                                 )
                             )
                         }

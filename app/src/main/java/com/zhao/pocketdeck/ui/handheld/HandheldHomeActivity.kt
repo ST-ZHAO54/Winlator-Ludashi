@@ -494,7 +494,8 @@ class HandheldHomeActivity : AppCompatActivity() {
                     dxWrapper = c.dxWrapper ?: "",
                     cpuList = c.getCPUList(true) ?: "",
                     emulator = c.emulator ?: "FEXCore",
-                    audioDriver = c.audioDriver ?: "alsa-oboe"
+                    audioDriver = c.audioDriver ?: "alsa-oboe",
+                    wineSyncMode = c.getExtra("wineSyncMode", "auto") ?: "auto"
                 )
             }
             val firstContainer = list.firstOrNull()
@@ -572,6 +573,8 @@ class HandheldHomeActivity : AppCompatActivity() {
             ContainerManager(applicationContext).createContainerAsync(data, contentsManager) { created ->
                 creatingContainerState.value = false
                 if (created != null) {
+                    created.putExtra("wineSyncMode", req.wineSyncMode)
+                    created.saveData()
                     overlayState.value = HandheldOverlay.NONE
                     Toast.makeText(this, "已创建容器 ${req.name}", Toast.LENGTH_SHORT).show()
                     loadContainers()
@@ -596,6 +599,7 @@ class HandheldHomeActivity : AppCompatActivity() {
                 container.setGraphicsDriver(req.graphicsDriver)
                 container.setDXWrapper(req.dxWrapper)
                 container.setAudioDriver(req.audioDriver)
+                container.putExtra("wineSyncMode", req.wineSyncMode)
                 container.saveData()
                 mainHandler.post {
                     creatingContainerState.value = false

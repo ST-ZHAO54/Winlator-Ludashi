@@ -565,7 +565,8 @@ fun HandheldHomeScreen(
                     initialEmulator = target.emulator.ifEmpty { "FEXCore" },
                     initialGraphicsDriver = target.graphicsDriver.ifEmpty { "wrapper" },
                     initialDxWrapper = target.dxWrapper.ifEmpty { "dxvk+vkd3d" },
-                    initialAudioDriver = target.audioDriver.ifEmpty { "alsa-oboe" }
+                    initialAudioDriver = target.audioDriver.ifEmpty { "alsa-oboe" },
+                    initialWineSyncMode = target.wineSyncMode.ifEmpty { "auto" }
                 )
             }
         }
