@@ -728,29 +728,6 @@ private fun LibraryPageBody(
                                     }
                                 )
                             }
-                            if (filteredGames.size < 4) {
-                                item(key = "__add_game_tile__") {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(68.dp)
-                                            .height(96.dp)
-                                            .glassSurface(
-                                                shape = HandheldGlass.InnerCardShape,
-                                                fillAlpha = 0.28f,
-                                                topHighlightAlpha = 0.16f
-                                            )
-                                            .clickable { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Add,
-                                            contentDescription = "添加游戏",
-                                            tint = Color.White.copy(alpha = 0.70f),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -863,8 +840,8 @@ private fun HeroMiniThumbnail(
     }
     Box(
         modifier = Modifier
-            .width(106.dp)
-            .height(64.dp)
+            .width(68.dp)
+            .height(96.dp)
             .clip(HandheldGlass.InnerCardShape)
             .background(Color(0xFF151924))
             .border(
