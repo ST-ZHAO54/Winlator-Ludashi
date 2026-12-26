@@ -1,9 +1,10 @@
-name: Ludashi debug APK
+name: PocketDeck debug APK
 
 on:
   workflow_dispatch:
   push:
     branches:
+      - "main"
       - "5.0"
 
 permissions:
@@ -111,7 +112,7 @@ jobs:
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Winlator-Ludashi-debug-${{ github.run_number }}-r${{ github.run_attempt }}
+          name: PocketDeck-debug-${{ github.run_number }}-r${{ github.run_attempt }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
