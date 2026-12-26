@@ -18,14 +18,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import java.text.SimpleDateFormat
+import java.util.Date
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -157,47 +163,47 @@ private fun Sidebar(state: ModernSidebarController) {
             .fillMaxSize()
             .padding(start = 6.dp, top = 10.dp, end = 10.dp, bottom = 10.dp)
             .pointerInput(Unit) { }
-            .glassSurface(
-                shape = HandheldGlass.CardShape,
-                fillColor = Color(0xFF101521),
-                fillAlpha = glassOpacity,
-                topHighlightAlpha = 0.36f,
-                accentTint = accent
-            )
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF0141824))
+            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
     ) {
         Row(Modifier.fillMaxSize()) {
-            // Two independent tap buttons are always reachable; on short screens the rail scrolls.
-            BoxWithConstraints(Modifier.width(58.dp).fillMaxHeight()) {
-            val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 9).coerceAtLeast(34.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Merged PocketDeck Quick Controls (brightness, volume, power modes, sync, screenshot).
+            // Left matte vertical icon rail
+            BoxWithConstraints(
+                Modifier
+                    .width(60.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xFF10131D))
+            ) {
+            val cellSize = minOf(44.dp, (maxHeight - 48.dp) / 9).coerceAtLeast(34.dp)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Quick Controls
                 RailButton(state.selected == QUICK_PANEL, { state.selected = QUICK_PANEL }, cellSize, accent) {
-                    Icon(Icons.Outlined.Tune, "快捷控制", Modifier.size(22.dp))
+                    Icon(Icons.Outlined.Tune, "快捷控制", Modifier.size(21.dp))
                 }
-                // Controller-first: keep unified Controller panel right near the top of the rail.
+                // Controller
                 RailButton(state.selected == CONTROLLER_PANEL, { state.selected = CONTROLLER_PANEL }, cellSize, accent) {
-                    Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(23.dp))
+                    Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(22.dp))
                 }
                 sections.forEach { section ->
                     RailButton(state.selected == section.id, { state.select(section.id) }, cellSize, accent) {
-                        Icon(painterResource(section.icon), stringResource(section.label), Modifier.size(23.dp))
+                        Icon(painterResource(section.icon), stringResource(section.label), Modifier.size(21.dp))
                     }
                 }
                 if (com.zhao.pocketdeck.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize, accent) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.14f))
+                Spacer(Modifier.weight(1f))
+                HorizontalDivider(Modifier.padding(vertical = 2.dp, horizontal = 4.dp), color = Color.White.copy(alpha = 0.10f))
                 RailButton(false, state::pause, cellSize, accent) {
-                    Icon(if (state.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, stringResource(if (state.paused) R.string.ui_resume else R.string.ui_pause))
+                    Icon(if (state.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, stringResource(if (state.paused) R.string.ui_resume else R.string.ui_pause), Modifier.size(21.dp))
                 }
-                RailButton(false, state::exit, cellSize, accent) { Icon(Icons.Outlined.PowerSettingsNew, stringResource(R.string.ui_exit), tint = MaterialTheme.colorScheme.error) }
+                RailButton(false, state::exit, cellSize, accent) { Icon(Icons.Outlined.PowerSettingsNew, stringResource(R.string.ui_exit), Modifier.size(21.dp), tint = Color(0xFFFF7A7A)) }
             }
             }
-            VerticalDivider(color = Color.White.copy(alpha = 0.12f))
-            // Compose only the selected panel. Previously all five panels were
-            // laid out simultaneously behind transparent graphics layers, even
-            // though the legacy sidebar rendered just one visible ViewGroup.
+            VerticalDivider(color = Color.White.copy(alpha = 0.08f))
+            // Compose only the selected panel.
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val panel = state.selected
                 val section = sections.firstOrNull { it.id == panel } ?: sections[3]
@@ -206,26 +212,58 @@ private fun Sidebar(state: ModernSidebarController) {
                     Modifier.fillMaxSize()
                         .then(if (panel == R.id.LLSubTaskManager || panel == -310) Modifier
                               else Modifier.verticalScroll(rememberScrollState()))
-                        .padding(if (panel == R.id.LLSubFPS) 10.dp else 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val revision = state.revision
                     if (panel == QUICK_PANEL) {
-                        Text("快捷控制",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold)
+                        val clockText = remember(state.opened, state.revision) {
+                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                        }
+                        val topBatt = remember(state.opened, state.revision) {
+                            runCatching {
+                                val batt = state.activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                                val lvl = batt?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                                val scale = batt?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                                if (lvl >= 0 && scale > 0) Math.round(lvl * 100f / scale) else -1
+                            }.getOrDefault(-1)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accent.copy(alpha = 0.18f))
+                                    .padding(horizontal = 9.dp, vertical = 2.dp)
+                            ) {
+                                Text("POCKETDECK", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("快捷控制",
+                                    Modifier.weight(1f),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (topBatt >= 0) "$clockText  ·  $topBatt%" else clockText,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
                         if (state.opened) QuickControlsPanel(state, accent)
                     } else if (panel == CONTROLLER_PANEL) {
                         Text(stringResource(R.string.controller_settings),
+                            color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.Bold)
                         if (state.opened) ControllerPanel(state.activity)
                     } else if (panel == -310) { if (state.opened) com.zhao.pocketdeck.steam.SteamFriendsScreen() } else if (panel == R.id.LLSubTaskManager && source != null) {
                         TaskManagerPanel(source, true)
                     } else {
                         Text(stringResource(section.label),
+                            color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold)
+                            fontWeight = FontWeight.Bold)
                         if (panel == R.id.LLSubGraphics)
                             RuntimeStatusCard(state.activity.sidebarRuntimeStatusRows)
                         if (panel == R.id.LLSubScreen) FullscreenModeSelector(state)
@@ -249,16 +287,16 @@ private fun RailButton(
     icon: @Composable () -> Unit
 ) {
     val fill by animateColorAsState(
-        if (selected) accent.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.06f),
+        if (selected) accent else Color.Transparent,
         WinZMotion.standard(150),
         label = "railSelection"
     )
     Surface(
         click,
         Modifier.size(cellSize),
-        shape = com.zhao.pocketdeck.ui.handheld.HandheldGlass.ActionButtonShape,
+        shape = RoundedCornerShape(13.dp),
         color = fill,
-        contentColor = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.90f)
+        contentColor = if (selected) Color(0xFF0A0E16) else Color.White.copy(alpha = 0.72f)
     ) {
         Box(contentAlignment = Alignment.Center) { icon() }
     }
@@ -533,75 +571,90 @@ private fun QuickControlsPanel(state: ModernSidebarController, accent: Color) {
     val syncStatus = remember(state.opened) { PocketDeckPowerOptimizer.getSyncStatusLabel() }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // 4-tile live metrics readout
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 4 rounded stat tiles
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             QuickStatTile("FPS", if (summary != null && summary[0] > 0f) String.format(Locale.US, "%.0f", summary[0]) else "—", Modifier.weight(1f))
             QuickStatTile("功耗", if (summary != null && summary[1] > 0f) String.format(Locale.US, "%.1fW", summary[1]) else "—", Modifier.weight(1f))
             QuickStatTile("温度", if (summary != null && summary[2] > 0f) String.format(Locale.US, "%.0f°", summary[2]) else "—", Modifier.weight(1f))
             QuickStatTile("电量", if (batteryPct >= 0) "$batteryPct%" else "—", Modifier.weight(1f))
         }
 
-        // Brightness slider
+        // Brightness & Volume in one clean matte card
         Column(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1F2E))
+                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("屏幕亮度", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Text("${(brightness * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Brightness6, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.85f))
+                Slider(
+                    value = brightness,
+                    onValueChange = { v ->
+                        brightness = v
+                        val lp = activity.window.attributes
+                        lp.screenBrightness = v.coerceIn(0.05f, 1f)
+                        activity.window.attributes = lp
+                    },
+                    valueRange = 0.05f..1f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                    )
+                )
+                QuickPercentPill("${(brightness * 100f).toInt()}%")
             }
-            Slider(
-                value = brightness,
-                onValueChange = { v ->
-                    brightness = v
-                    val lp = activity.window.attributes
-                    lp.screenBrightness = v.coerceIn(0.05f, 1f)
-                    activity.window.attributes = lp
-                },
-                valueRange = 0.05f..1f,
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent)
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.VolumeUp, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.85f))
+                Slider(
+                    value = volume,
+                    onValueChange = { v ->
+                        volume = v
+                        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, v.toInt().coerceIn(0, maxVol), 0)
+                    },
+                    valueRange = 0f..maxVol.toFloat(),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                    )
+                )
+                QuickPercentPill("${((volume / maxVol) * 100f).toInt()}%")
+            }
         }
 
-        // Volume slider
+        // Power Mode segmented card
         Column(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("媒体音量", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Text("${((volume / maxVol) * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.Bold)
-            }
-            Slider(
-                value = volume,
-                onValueChange = { v ->
-                    volume = v
-                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, v.toInt().coerceIn(0, maxVol), 0)
-                },
-                valueRange = 0f..maxVol.toFloat(),
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent)
-            )
-        }
-
-        // Power modes
-        Column(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1F2E))
+                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("一键能耗模式", style = MaterialTheme.typography.labelLarge, color = Color.White)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("能耗模式", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.62f), letterSpacing = 0.5.sp)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF121622))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 listOf(
-                    Triple("续航 30", 30, true),
-                    Triple("均衡 45", 45, true),
-                    Triple("性能 不限", 0, false)
+                    Triple("续航", 30, true),
+                    Triple("均衡", 45, true),
+                    Triple("性能", 0, false)
                 ).forEach { (label, limit, thermal) ->
                     val active = fpsLimit == limit && thermalOn == thermal
                     Box(
                         modifier = Modifier.weight(1f)
-                            .then(
-                                if (active) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.44f)
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent else Color.Transparent)
                             .clickable {
                                 fpsLimit = limit
                                 thermalOn = thermal
@@ -611,53 +664,62 @@ private fun QuickControlsPanel(state: ModernSidebarController, accent: Color) {
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (active) Color(0xFF0A0D14) else Color.White,
-                            style = MaterialTheme.typography.labelSmall,
+                        Text(label, color = if (active) Color(0xFF0A0E16) else Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
         }
 
-        // Wine sync mode (restart to apply)
+        // Wine Sync segmented card
         Column(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1F2E))
+                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Wine 同步后端", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold)
+                Text("Wine 同步后端", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.62f), letterSpacing = 0.5.sp)
+                Text(syncStatus, fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF121622))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 listOf("auto" to "自动", "esync" to "esync", "fsync" to "fsync", "ntsync" to "ntsync").forEach { (id, label) ->
                     val active = syncMode == id
                     Box(
                         modifier = Modifier.weight(1f)
-                            .then(
-                                if (active) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.44f)
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent else Color.Transparent)
                             .clickable {
                                 syncMode = id
                                 activity.setSidebarWineSyncMode(id)
                                 Toast.makeText(activity, "已保存 $label，下次重启游戏生效", Toast.LENGTH_SHORT).show()
                             }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, color = if (active) Color(0xFF0A0D14) else Color.White,
-                            style = MaterialTheme.typography.labelSmall,
+                        Text(label, color = if (active) Color(0xFF0A0E16) else Color.White.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
-            Text("自动模式默认保持 esync；如回放慢动作请勿开启 ntsync。",
-                style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
         }
 
-        // Dynamic refresh toggle
+        // Dynamic refresh toggle card
         Row(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f)
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1F2E))
+                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
                 .clickable {
                     val next = !dynamicRefresh
                     dynamicRefresh = next
@@ -667,8 +729,8 @@ private fun QuickControlsPanel(state: ModernSidebarController, accent: Color) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("动态刷新率匹配", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Text("默认关闭；开启后按目标帧率切 60/90Hz", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                Text("动态刷新率匹配", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("默认关闭；按目标帧率切 60/90Hz", fontSize = 10.sp, color = Color.White.copy(alpha = 0.56f))
             }
             Switch(
                 checked = dynamicRefresh,
@@ -676,41 +738,74 @@ private fun QuickControlsPanel(state: ModernSidebarController, accent: Color) {
                     dynamicRefresh = it
                     activity.setSidebarDynamicRefreshEnabled(it)
                 },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0A0D14), checkedTrackColor = accent)
+                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0A0E16), checkedTrackColor = accent)
             )
         }
 
-        // Quick action buttons
+        // 3 icon + label action tiles (Option 2 signature row)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.weight(1f).glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
-                    .clickable { activity.takeSidebarScreenshot() }.padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) { Text("一键截屏", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
-            Box(
-                Modifier.weight(1f).glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
-                    .clickable { activity.showSidebarKeyboard() }.padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) { Text("虚拟键盘", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+            QuickActionTile(Icons.Outlined.PhotoCamera, "截屏", Modifier.weight(1f)) {
+                activity.takeSidebarScreenshot()
+            }
+            QuickActionTile(Icons.Outlined.Keyboard, "键盘", Modifier.weight(1f)) {
+                activity.showSidebarKeyboard()
+            }
+            QuickActionTile(Icons.Outlined.RestartAlt, "重置手柄", Modifier.weight(1f)) {
+                activity.resetSidebarControllers()
+                Toast.makeText(activity, "已重置手柄输入状态", Toast.LENGTH_SHORT).show()
+            }
         }
-        Box(
-            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
-                .clickable {
-                    activity.resetSidebarControllers()
-                    Toast.makeText(activity, "已重置手柄输入状态", Toast.LENGTH_SHORT).show()
-                }.padding(vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) { Text("重置手柄输入通道", color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun QuickPercentPill(text: String) {
+    Box(
+        Modifier
+            .width(44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF252B3D))
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1A1F2E))
+            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, label, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.90f))
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 @Composable
 private fun QuickStatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1A1F2E))
+            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+            .padding(vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(value, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
+        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = Color.White.copy(alpha = 0.56f), fontSize = 10.sp)
     }
 }
