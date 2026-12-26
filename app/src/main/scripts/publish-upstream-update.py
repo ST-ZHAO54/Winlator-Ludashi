@@ -44,7 +44,7 @@ def main():
                     "sha256": digest(patch), "size": patch.stat().st_size}
             except (subprocess.CalledProcessError, StopIteration) as error:
                 print(f"No small update from {old_tag}: {error}", file=sys.stderr)
-        manifest = {"schema": 1, "packageName": "com.winlator.cmod", "versionCode": code, "versionName": version,
+        manifest = {"schema": 1, "packageName": "com.zhao.pocketdeck", "versionCode": code, "versionName": version,
             "apkUrl": f"https://github.com/{REPO}/releases/download/{tag}/{apk.name}",
             "size": apk.stat().st_size, "sha256": digest(apk), "patches": patches,
             "notes": "Winlator Ludashi upstream update"}

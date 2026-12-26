@@ -5,11 +5,11 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[4]
-JAVA = ROOT / "app/src/main/java/com/winlator/cmod/renderer/MagnifierPan.java"
+JAVA = ROOT / "app/src/main/java/com/zhao/pocketdeck/renderer/MagnifierPan.java"
 CPP = ROOT / "app/src/main/cpp/ludashix11/include/native_magnifier.h"
-NATIVE_VIEW = ROOT / "app/src/main/java/com/winlator/cmod/widget/NativeX11View.java"
+NATIVE_VIEW = ROOT / "app/src/main/java/com/zhao/pocketdeck/widget/NativeX11View.java"
 NATIVE_SCREEN = ROOT / "app/src/main/cpp/ludashix11/src/native_screen.cpp"
-VULKAN_VIEW = ROOT / "app/src/main/java/com/winlator/cmod/widget/VulkanXServerView.java"
+VULKAN_VIEW = ROOT / "app/src/main/java/com/zhao/pocketdeck/widget/VulkanXServerView.java"
 
 # Zoom must transform presentation rather than resize the SurfaceView or X11.
 native = NATIVE_VIEW.read_text()
@@ -22,7 +22,7 @@ assert "nativeSetTransformAndScissor" in vulkan
 assert "magnifierPan.update(" in vulkan
 
 java_harness = r"""
-import com.winlator.cmod.renderer.MagnifierPan;
+import com.zhao.pocketdeck.renderer.MagnifierPan;
 public class MagnifierPanTest {
     static void close(float a, float b) {
         if (Math.abs(a-b) > .02f) throw new AssertionError(a + " != " + b);

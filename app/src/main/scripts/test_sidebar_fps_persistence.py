@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 import tempfile
 
-root = pathlib.Path(__file__).resolve().parents[1] / 'java/com/winlator/cmod'
+root = pathlib.Path(__file__).resolve().parents[1] / 'java/com/zhao/pocketdeck'
 activity = (root / 'XServerDisplayActivity.java').read_text()
 control = (root / 'ui/FpsLimiterControl.java').read_text()
 
