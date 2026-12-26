@@ -10,8 +10,6 @@ import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
 
-import com.zhao.pocketdeck.core.envvars.EnvVars;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
