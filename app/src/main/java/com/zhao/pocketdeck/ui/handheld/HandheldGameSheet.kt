@@ -23,11 +23,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -50,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,6 +103,7 @@ fun HandheldGameDetailSheet(
     onToggleFavorite: () -> Unit,
     onRestoreSnapshot: () -> Unit,
     onOpenClassicLibrary: () -> Unit,
+    onOpenFullSettings: () -> Unit = {},
     onGameSettingsChanged: () -> Unit,
     onChangeCover: () -> Unit = {},
     onAutoFetchCover: () -> Unit = {},
@@ -144,6 +149,7 @@ fun HandheldGameDetailSheet(
     var saveBusy by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<File?>(null) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
+    var showWineBrowser by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, game.shortcutPath) {
         if (activeTab == GameSheetTab.SAVES && shortcut != null) {
@@ -359,6 +365,17 @@ fun HandheldGameDetailSheet(
                         if (shortcut == null) {
                             Text("未找到快捷方式对象", color = Color.White.copy(alpha = 0.7f))
                         } else {
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.Tune,
+                                text = "打开完整游戏设置（驱动 / DXVK / 转译器 / 滤镜 / 插帧 / 环境变量）",
+                                accent = accent,
+                                highlighted = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onOpenFullSettings
+                            )
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
                             // FPS Limit quick chips
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -574,6 +591,15 @@ fun HandheldGameDetailSheet(
                                         }
                                     }
                                 }
+
+                                SheetActionRowButton(
+                                    icon = Icons.Outlined.FolderOpen,
+                                    text = "浏览 Wine 盘符（C: / D: / E:）选择存档文件夹",
+                                    accent = accent,
+                                    highlighted = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { showWineBrowser = true }
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -801,6 +827,36 @@ fun HandheldGameDetailSheet(
         )
     }
 
+    if (showWineBrowser && shortcut != null) {
+        PocketDeckWineFolderBrowser(
+            shortcut = shortcut,
+            accent = accent,
+            onDismiss = { showWineBrowser = false },
+            onChoose = { chosenWinPath ->
+                showWineBrowser = false
+                if (customSaveFolders.none { it.equals(chosenWinPath, ignoreCase = true) }) {
+                    val updated = customSaveFolders + chosenWinPath
+                    saveBusy = true
+                    scope.launch {
+                        val err = withContext(Dispatchers.IO) {
+                            runCatching {
+                                GameSaveManager.setLocations(shortcut, updated, backupLocationInput.trim())
+                            }.exceptionOrNull()
+                        }
+                        if (err == null) {
+                            customSaveFolders = withContext(Dispatchers.IO) { GameSaveManager.getSaveFolders(shortcut) }
+                            detectedSaveRoots = withContext(Dispatchers.IO) { GameSaveManager.getSaveRoots(shortcut) }
+                            saveMessage = "已添加存档目录: $chosenWinPath"
+                        } else {
+                            saveMessage = "添加失败: ${err.message}"
+                        }
+                        saveBusy = false
+                    }
+                }
+            }
+        )
+    }
+
     pendingDelete?.let { file ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -917,3 +973,163 @@ private fun formatSheetPlaytime(millis: Long): String {
         else -> "<1m"
     }
 }
+
+/**
+ * PocketDeck styled Wine drive folder browser.
+ * Lets the user switch between container Wine drives (C:, D:, E:, ...) and pick
+ * the exact Windows folder path ("D:\\Games\\Foo\\Save") for game save backups.
+ */
+@Composable
+private fun PocketDeckWineFolderBrowser(
+    shortcut: Shortcut,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onChoose: (String) -> Unit
+) {
+    val drives = remember(shortcut.file.path) { GameSaveManager.availableDrives(shortcut) }
+    var drive by remember(drives) { mutableStateOf(drives.firstOrNull() ?: 'C') }
+    val segments = remember(shortcut.file.path) { mutableStateListOf<String>() }
+    val root = remember(drive, shortcut.file.path) { GameSaveManager.driveDirectory(shortcut, drive) }
+    val current = root?.let { segments.fold(it) { dir, name -> File(dir, name) } }
+    val children = remember(drive, segments.toList(), root) {
+        current?.listFiles()
+            ?.filter { it.isDirectory }
+            ?.map { it.name }
+            ?.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            .orEmpty()
+    }
+    val windowsPath = "$drive:\\" + segments.joinToString("\\")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141A26),
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.88f),
+        title = { Text("浏览 Wine 盘符选择存档目录", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (drives.isEmpty()) {
+                    Text("当前容器未找到可用 Wine 盘符。", color = Color(0xFFFF8A80))
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        drives.forEach { letter ->
+                            val selected = letter == drive
+                            Box(
+                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.50f))
+                                    .clickable {
+                                        drive = letter
+                                        segments.clear()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "$letter:",
+                                    color = if (selected) Color(0xFF0A0D14) else Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.42f)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        enabled = segments.isNotEmpty(),
+                        onClick = { if (segments.isNotEmpty()) segments.removeAt(segments.lastIndex) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "上一级",
+                            tint = if (segments.isNotEmpty()) accent else Color.White.copy(alpha = 0.3f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = windowsPath,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (children.isEmpty()) {
+                        Text(
+                            text = "此目录下没有子文件夹，可点击右下角「选择此目录」使用当前路径。",
+                            color = Color.White.copy(alpha = 0.58f),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        children.forEach { name ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(HandheldGlass.ActionButtonShape)
+                                    .clickable { segments.add(name) }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = name,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = segments.isNotEmpty(),
+                onClick = { onChoose(windowsPath) }
+            ) {
+                Text(
+                    text = "选择此目录",
+                    color = if (segments.isNotEmpty()) accent else Color.White.copy(alpha = 0.35f),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = Color.White.copy(alpha = 0.72f))
+            }
+        }
+    )
+}
+

@@ -433,8 +433,13 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
 }
 
 @Composable
-internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () -> Unit) {
-    val context = fragment.requireContext()
+internal fun ShortcutEditorV2(
+    fragment: Fragment?,
+    hostActivity: androidx.activity.ComponentActivity,
+    shortcut: Shortcut,
+    close: () -> Unit
+) {
+    val context = hostActivity
     val state = remember(shortcut.file.path) {
         OpenGLDriverDefaults.initialize(context, shortcut.container)
         OpenGLDriverDefaults.migrateAutomaticMesaOverride(shortcut)
@@ -526,7 +531,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
     }
 
     fun enterContainer() {
-        val activity = fragment.requireActivity()
+        val activity = hostActivity
         if (!XrActivity.isEnabled(context)) {
             activity.startActivity(Intent(activity, XServerDisplayActivity::class.java).putExtra("container_id", state.container.id))
         } else {
@@ -551,7 +556,7 @@ internal fun ShortcutEditorV2(fragment: Fragment, shortcut: Shortcut, close: () 
             if (fragment is ShortcutsFragment) fragment.loadShortcutsList()
             close()
             if (shortcut.getExtra("steamAppId").toIntOrNull() != null) {
-                ShortcutSettingsComposeDialog.show(fragment, Shortcut(target, java.io.File(target.desktopDir, shortcut.file.name)))
+                ShortcutSettingsComposeDialog.showInternal(fragment, hostActivity, Shortcut(target, java.io.File(target.desktopDir, shortcut.file.name)), null)
             }
         }
     }

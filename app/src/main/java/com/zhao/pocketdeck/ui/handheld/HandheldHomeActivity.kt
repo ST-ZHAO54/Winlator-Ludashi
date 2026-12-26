@@ -63,6 +63,7 @@ import com.zhao.pocketdeck.ui.library.LibraryImageCache
 import com.zhao.pocketdeck.ui.settings.ContainersSettingsActivity
 import com.zhao.pocketdeck.ui.settings.GpuTestsActivity
 import com.zhao.pocketdeck.ui.settings.WinlatorLabsActivity
+import com.zhao.pocketdeck.ui.shortcut.ShortcutSettingsComposeDialog
 import com.zhao.pocketdeck.ui.toast.ForegroundActivityTracker
 import com.zhao.pocketdeck.xenvironment.ImageFs
 import com.zhao.pocketdeck.xenvironment.ImageFsInstaller
@@ -192,6 +193,13 @@ class HandheldHomeActivity : AppCompatActivity() {
             },
             onDismissOverlay = { overlayState.value = HandheldOverlay.NONE },
             onRestoreSnapshot = { entry -> restoreLastGoodConfig(entry) },
+            onOpenFullSettings = { entry ->
+                shortcutsByPath[entry.shortcutPath]?.let { shortcut ->
+                    ShortcutSettingsComposeDialog.showFromActivity(this, shortcut) {
+                        loadGames()
+                    }
+                }
+            },
             onGameSettingsChanged = { loadGames() },
             onAddGame = { req -> addGameShortcut(req) },
             onPickExeFile = { runCatching { pickExeLauncher.launch(arrayOf("*/*")) } },

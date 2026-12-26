@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
@@ -15,7 +16,21 @@ import com.zhao.pocketdeck.ui.theme.WinZTheme
 object ShortcutSettingsComposeDialog {
     @JvmStatic
     fun show(fragment: Fragment, shortcut: Shortcut) {
-        val dialog = ComponentDialog(fragment.requireContext())
+        showInternal(fragment, fragment.requireActivity(), shortcut, null)
+    }
+
+    @JvmStatic
+    fun showFromActivity(activity: ComponentActivity, shortcut: Shortcut, onClosed: Runnable? = null) {
+        showInternal(null, activity, shortcut, onClosed)
+    }
+
+    internal fun showInternal(
+        fragment: Fragment?,
+        activity: ComponentActivity,
+        shortcut: Shortcut,
+        onClosed: Runnable?
+    ) {
+        val dialog = ComponentDialog(activity)
         dialog.show()
         dialog.window?.apply {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -32,8 +47,15 @@ object ShortcutSettingsComposeDialog {
             }
             decorView.systemUiVisibility = immersiveUiFlagsV2()
         }
-        dialog.setContentView(ComposeView(fragment.requireContext()).apply {
-            setContent { WinZTheme { ShortcutEditorV2(fragment, shortcut, dialog::dismiss) } }
+        dialog.setContentView(ComposeView(activity).apply {
+            setContent {
+                WinZTheme {
+                    ShortcutEditorV2(fragment, activity, shortcut) {
+                        dialog.dismiss()
+                        onClosed?.run()
+                    }
+                }
+            }
         })
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }

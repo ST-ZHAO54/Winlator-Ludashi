@@ -152,6 +152,7 @@ data class HandheldActions(
     val onOpenOverlay: (HandheldOverlay) -> Unit,
     val onDismissOverlay: () -> Unit,
     val onRestoreSnapshot: (HandheldGameEntry) -> Unit,
+    val onOpenFullSettings: (HandheldGameEntry) -> Unit,
     val onGameSettingsChanged: () -> Unit,
     // Game management
     val onAddGame: (HandheldAddGameRequest) -> Unit,
@@ -398,6 +399,7 @@ fun HandheldHomeScreen(
                         actions.onDismissOverlay()
                         actions.onOpenClassicLibrary()
                     },
+                    onOpenFullSettings = { actions.onOpenFullSettings(game) },
                     onGameSettingsChanged = actions.onGameSettingsChanged,
                     onChangeCover = { actions.onChangeCover(game) },
                     onAutoFetchCover = { actions.onAutoFetchCover(game) },
