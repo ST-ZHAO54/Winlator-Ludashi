@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Speed
@@ -98,6 +99,7 @@ fun HandheldGameDetailSheet(
     onOpenClassicLibrary: () -> Unit,
     onGameSettingsChanged: () -> Unit,
     onChangeCover: () -> Unit = {},
+    onAutoFetchCover: () -> Unit = {},
     onRenameGame: () -> Unit = {},
     onDeleteGame: () -> Unit = {}
 ) {
@@ -302,6 +304,13 @@ fun HandheldGameDetailSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.Refresh,
+                                text = "自动抓取封面",
+                                accent = accent,
+                                modifier = Modifier.weight(1f),
+                                onClick = onAutoFetchCover
+                            )
                             SheetActionRowButton(
                                 icon = Icons.Outlined.Image,
                                 text = "更换封面",

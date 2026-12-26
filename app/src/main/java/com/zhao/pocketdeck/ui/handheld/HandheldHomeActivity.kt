@@ -111,6 +111,11 @@ class HandheldHomeActivity : AppCompatActivity() {
     private val controlsConfigState = mutableStateOf(HandheldControlsConfig())
     private val visualConfigState = mutableStateOf(HandheldVisualConfig())
     private val globalAutoBackupState = mutableStateOf(false)
+    private val autoSyncCoversState = mutableStateOf(true)
+    private val coverSyncLabelState = mutableStateOf<String?>(null)
+    @Volatile private var coverSyncRunning = false
+    private val autoSyncedPaths = HashSet<String>()
+    private val coverSyncExecutor = Executors.newSingleThreadExecutor()
     private val storageInfoState = mutableStateOf(HandheldStorageInfo())
     private val wineVersionLabelState = mutableStateOf("")
     private val installedDriversState = mutableStateOf<List<HandheldDriverInfo>>(emptyList())
@@ -195,6 +200,8 @@ class HandheldHomeActivity : AppCompatActivity() {
                 pendingCoverTarget = entry
                 runCatching { pickCoverLauncher.launch("image/*") }
             },
+            onAutoFetchCover = { entry -> syncSingleCover(entry, force = true) },
+            onSyncAllCovers = { syncAllMissingCovers(manual = true) },
             onRenameGame = { entry, newName -> renameGameShortcut(entry, newName) },
             onDeleteGame = { entry -> deleteGameShortcut(entry) },
             onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
@@ -220,6 +227,11 @@ class HandheldHomeActivity : AppCompatActivity() {
             onGlobalAutoBackupChanged = { enabled ->
                 globalAutoBackupState.value = enabled
                 prefs.edit().putBoolean(GameSaveManager.PREF_ALL_SHORTCUTS, enabled).apply()
+            },
+            onAutoSyncCoversChanged = { enabled ->
+                autoSyncCoversState.value = enabled
+                HandheldCoverSync.setAutoSyncEnabled(this, enabled)
+                if (enabled) syncAllMissingCovers(manual = false)
             },
             onOpenSteam = { startActivity(Intent(this, SteamActivity::class.java)) },
             onOpenContainersSettings = { startActivity(Intent(this, ContainersSettingsActivity::class.java)) },
@@ -260,6 +272,8 @@ class HandheldHomeActivity : AppCompatActivity() {
                     controlsConfig = controlsConfigState.value,
                     visualConfig = visualConfigState.value,
                     globalAutoBackup = globalAutoBackupState.value,
+                    autoSyncCovers = autoSyncCoversState.value,
+                    coverSyncLabel = coverSyncLabelState.value,
                     storageInfo = storageInfoState.value,
                     wineVersionLabel = wineVersionLabelState.value,
                     installedDrivers = installedDriversState.value,
@@ -282,6 +296,7 @@ class HandheldHomeActivity : AppCompatActivity() {
     private fun loadPrefs() {
         defaultLaunchState.value = prefs.getBoolean(PREF_HANDHELD_MODE_DEFAULT, true)
         globalAutoBackupState.value = prefs.getBoolean(GameSaveManager.PREF_ALL_SHORTCUTS, false)
+        autoSyncCoversState.value = HandheldCoverSync.isAutoSyncEnabled(this)
         visualConfigState.value = HandheldVisualConfig(
             accentPreset = prefs.getString(HandheldVisualConfig.PREF_ACCENT, HandheldVisualConfig.ACCENT_AUTO)
                 ?: HandheldVisualConfig.ACCENT_AUTO,
@@ -338,6 +353,7 @@ class HandheldHomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(statusRunnable)
+        coverSyncExecutor.shutdownNow()
         deviceListener?.let { inputManager?.unregisterInputDeviceListener(it) }
         deviceListener = null
         super.onDestroy()
@@ -664,6 +680,9 @@ class HandheldHomeActivity : AppCompatActivity() {
                     selectedIndexState.intValue = (filtered.size - 1).coerceAtLeast(0)
                 }
                 loadingState.value = false
+                if (autoSyncCoversState.value && entries.any { it.coverPath == null || it.bannerPath == null }) {
+                    syncAllMissingCovers(manual = false)
+                }
             }
         }
     }
@@ -834,6 +853,70 @@ class HandheldHomeActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 mainHandler.post {
                     Toast.makeText(this, "更换封面失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun syncSingleCover(entry: HandheldGameEntry, force: Boolean) {
+        if (coverSyncRunning) {
+            Toast.makeText(this, "正在同步封面，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        coverSyncRunning = true
+        coverSyncLabelState.value = "抓取中…"
+        val appContext = applicationContext
+        coverSyncExecutor.execute {
+            val result = HandheldCoverSync.syncGame(appContext, entry.shortcutPath, entry.name, force = force)
+            mainHandler.post {
+                coverSyncRunning = false
+                coverSyncLabelState.value = null
+                if (result.anyUpdated) {
+                    Toast.makeText(this, "已从 ${result.source} 同步「${entry.name}」封面", Toast.LENGTH_SHORT).show()
+                    loadGames()
+                } else {
+                    Toast.makeText(this, "未找到匹配封面，可尝试先重命名为英文名", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun syncAllMissingCovers(manual: Boolean) {
+        if (coverSyncRunning) {
+            if (manual) Toast.makeText(this, "正在同步封面，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val candidates = allGamesState.value.filter { game ->
+            val missing = game.coverPath == null || game.bannerPath == null
+            if (manual) missing else (missing && game.shortcutPath !in autoSyncedPaths)
+        }
+        if (candidates.isEmpty()) {
+            if (manual) Toast.makeText(this, "所有游戏均已有封面", Toast.LENGTH_SHORT).show()
+            return
+        }
+        coverSyncRunning = true
+        val appContext = applicationContext
+        coverSyncExecutor.execute {
+            var updatedCount = 0
+            try {
+                candidates.forEachIndexed { idx, game ->
+                    autoSyncedPaths.add(game.shortcutPath)
+                    mainHandler.post {
+                        coverSyncLabelState.value = "同步 ${idx + 1}/${candidates.size}"
+                    }
+                    val res = HandheldCoverSync.syncGame(appContext, game.shortcutPath, game.name, force = false)
+                    if (res.anyUpdated) updatedCount++
+                }
+            } finally {
+                mainHandler.post {
+                    coverSyncRunning = false
+                    coverSyncLabelState.value = null
+                    if (updatedCount > 0) {
+                        Toast.makeText(this, "已自动同步 $updatedCount 款游戏封面", Toast.LENGTH_SHORT).show()
+                        loadGames()
+                    } else if (manual) {
+                        Toast.makeText(this, "未找到新的匹配封面", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }

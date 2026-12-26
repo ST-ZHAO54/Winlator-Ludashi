@@ -157,6 +157,8 @@ data class HandheldActions(
     val onAddGame: (HandheldAddGameRequest) -> Unit,
     val onPickExeFile: () -> Unit,
     val onChangeCover: (HandheldGameEntry) -> Unit,
+    val onAutoFetchCover: (HandheldGameEntry) -> Unit,
+    val onSyncAllCovers: () -> Unit,
     val onRenameGame: (HandheldGameEntry, String) -> Unit,
     val onDeleteGame: (HandheldGameEntry) -> Unit,
     // Containers page
@@ -178,6 +180,7 @@ data class HandheldActions(
     val onVisualConfigChanged: (HandheldVisualConfig) -> Unit,
     val onDefaultLaunchChanged: (Boolean) -> Unit,
     val onGlobalAutoBackupChanged: (Boolean) -> Unit,
+    val onAutoSyncCoversChanged: (Boolean) -> Unit,
     val onOpenSteam: () -> Unit,
     val onOpenContainersSettings: () -> Unit,
     val onOpenLabs: () -> Unit,
@@ -212,6 +215,8 @@ fun HandheldHomeScreen(
     controlsConfig: HandheldControlsConfig,
     visualConfig: HandheldVisualConfig,
     globalAutoBackup: Boolean,
+    autoSyncCovers: Boolean,
+    coverSyncLabel: String?,
     storageInfo: HandheldStorageInfo,
     wineVersionLabel: String,
     installedDrivers: List<HandheldDriverInfo>,
@@ -292,6 +297,7 @@ fun HandheldHomeScreen(
                                 filter = filter,
                                 safeIndex = safeIndex,
                                 selectedGame = selectedGame,
+                                coverSyncLabel = coverSyncLabel,
                                 accent = smoothAccent,
                                 glassAlpha = glassAlpha,
                                 actions = actions
@@ -330,12 +336,14 @@ fun HandheldHomeScreen(
                                 accent = smoothAccent,
                                 defaultLaunchHandheld = defaultLaunchHandheld,
                                 globalAutoBackup = globalAutoBackup,
+                                autoSyncCovers = autoSyncCovers,
                                 storageInfo = storageInfo,
                                 wineVersionLabel = wineVersionLabel,
                                 installedDrivers = installedDrivers,
                                 onVisualConfigChanged = actions.onVisualConfigChanged,
                                 onDefaultLaunchChanged = actions.onDefaultLaunchChanged,
                                 onGlobalAutoBackupChanged = actions.onGlobalAutoBackupChanged,
+                                onAutoSyncCoversChanged = actions.onAutoSyncCoversChanged,
                                 onOpenSteam = actions.onOpenSteam,
                                 onOpenContainersSettings = actions.onOpenContainersSettings,
                                 onOpenLabs = actions.onOpenLabs,
@@ -392,6 +400,7 @@ fun HandheldHomeScreen(
                     },
                     onGameSettingsChanged = actions.onGameSettingsChanged,
                     onChangeCover = { actions.onChangeCover(game) },
+                    onAutoFetchCover = { actions.onAutoFetchCover(game) },
                     onRenameGame = { actions.onOpenOverlay(HandheldOverlay.RENAME_GAME) },
                     onDeleteGame = { actions.onOpenOverlay(HandheldOverlay.CONFIRM_DELETE_GAME) }
                 )
@@ -552,6 +561,7 @@ private fun LibraryPageBody(
     filter: HandheldFilter,
     safeIndex: Int,
     selectedGame: HandheldGameEntry?,
+    coverSyncLabel: String?,
     accent: Color,
     glassAlpha: Float,
     actions: HandheldActions
@@ -579,6 +589,11 @@ private fun LibraryPageBody(
                     color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.labelMedium
                 )
+            }
+            if (allGames.isNotEmpty()) {
+                SmallFilterPill(coverSyncLabel ?: "↻ 同步封面", coverSyncLabel != null, accent, glassAlpha) {
+                    actions.onSyncAllCovers()
+                }
             }
             SmallFilterPill("＋ 添加游戏", false, accent, glassAlpha) {
                 actions.onOpenOverlay(HandheldOverlay.ADD_GAME)

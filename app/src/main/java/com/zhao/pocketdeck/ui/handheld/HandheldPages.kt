@@ -512,12 +512,14 @@ fun HandheldSettingsPage(
     accent: Color,
     defaultLaunchHandheld: Boolean,
     globalAutoBackup: Boolean,
+    autoSyncCovers: Boolean,
     storageInfo: HandheldStorageInfo,
     wineVersionLabel: String,
     installedDrivers: List<HandheldDriverInfo>,
     onVisualConfigChanged: (HandheldVisualConfig) -> Unit,
     onDefaultLaunchChanged: (Boolean) -> Unit,
     onGlobalAutoBackupChanged: (Boolean) -> Unit,
+    onAutoSyncCoversChanged: (Boolean) -> Unit,
     onOpenSteam: () -> Unit,
     onOpenContainersSettings: () -> Unit,
     onOpenLabs: () -> Unit,
@@ -714,6 +716,14 @@ fun HandheldSettingsPage(
                     checked = globalAutoBackup,
                     accent = accent,
                     onCheckedChange = onGlobalAutoBackupChanged
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                GlassSwitchSettingRow(
+                    title = "启动时自动补全缺失封面",
+                    subtitle = "优先使用 SteamGridDB（支持自定义 Key），未命中自动回退 Steam 商店封面（支持中文名）",
+                    checked = autoSyncCovers,
+                    accent = accent,
+                    onCheckedChange = onAutoSyncCoversChanged
                 )
             }
         }
