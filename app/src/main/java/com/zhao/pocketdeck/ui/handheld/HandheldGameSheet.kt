@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -108,6 +109,7 @@ fun HandheldGameDetailSheet(
     onChangeCover: () -> Unit = {},
     onAutoFetchCover: () -> Unit = {},
     onRenameGame: () -> Unit = {},
+    onPinToHome: () -> Unit = {},
     onDeleteGame: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -352,13 +354,25 @@ fun HandheldGameDetailSheet(
                                 onClick = onRenameGame
                             )
                         }
-                        SheetActionRowButton(
-                            icon = Icons.Outlined.DeleteOutline,
-                            text = "删除快捷方式",
-                            accent = Color(0xFFFF8A80),
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = onDeleteGame
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.AddToHomeScreen,
+                                text = "发送到桌面",
+                                accent = accent,
+                                modifier = Modifier.weight(1f),
+                                onClick = onPinToHome
+                            )
+                            SheetActionRowButton(
+                                icon = Icons.Outlined.DeleteOutline,
+                                text = "删除快捷方式",
+                                accent = Color(0xFFFF8A80),
+                                modifier = Modifier.weight(1f),
+                                onClick = onDeleteGame
+                            )
+                        }
                     }
 
                     GameSheetTab.PERFORMANCE -> {

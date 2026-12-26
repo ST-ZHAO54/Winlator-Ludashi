@@ -167,6 +167,7 @@ data class HandheldActions(
     val onAutoFetchCover: (HandheldGameEntry) -> Unit,
     val onSyncAllCovers: () -> Unit,
     val onRenameGame: (HandheldGameEntry, String) -> Unit,
+    val onPinToHome: (HandheldGameEntry) -> Unit,
     val onDeleteGame: (HandheldGameEntry) -> Unit,
     // Containers page
     val onLaunchContainerDesktop: (HandheldContainerEntry) -> Unit,
@@ -415,6 +416,7 @@ fun HandheldHomeScreen(
                     onChangeCover = { actions.onChangeCover(game) },
                     onAutoFetchCover = { actions.onAutoFetchCover(game) },
                     onRenameGame = { actions.onOpenOverlay(HandheldOverlay.RENAME_GAME) },
+                    onPinToHome = { actions.onPinToHome(game) },
                     onDeleteGame = { actions.onOpenOverlay(HandheldOverlay.CONFIRM_DELETE_GAME) }
                 )
             }

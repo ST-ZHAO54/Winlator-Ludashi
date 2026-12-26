@@ -59,6 +59,7 @@ import com.zhao.pocketdeck.steam.SteamActivity
 import com.zhao.pocketdeck.stores.StoreInstalls
 import com.zhao.pocketdeck.ui.UiStrings
 import com.zhao.pocketdeck.ui.library.GameStatsLoader
+import com.zhao.pocketdeck.ui.library.HomeShortcuts
 import com.zhao.pocketdeck.ui.library.LibraryImageCache
 import com.zhao.pocketdeck.ui.settings.ContainersSettingsActivity
 import com.zhao.pocketdeck.ui.settings.GpuTestsActivity
@@ -210,6 +211,18 @@ class HandheldHomeActivity : AppCompatActivity() {
             onAutoFetchCover = { entry -> syncSingleCover(entry, force = true) },
             onSyncAllCovers = { syncAllMissingCovers(manual = true) },
             onRenameGame = { entry, newName -> renameGameShortcut(entry, newName) },
+            onPinToHome = { entry ->
+                val shortcut = shortcutsByPath[entry.shortcutPath]
+                if (shortcut != null) {
+                    val result = HomeShortcuts.pin(this, shortcut)
+                    val msg = when (result) {
+                        HomeShortcuts.PinResult.Requested -> "已请求将「${entry.name}」发送到桌面"
+                        HomeShortcuts.PinResult.Restored -> "已恢复「${entry.name}」桌面快捷方式"
+                        HomeShortcuts.PinResult.Unsupported -> "当前桌面不支持创建快捷方式"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            },
             onDeleteGame = { entry -> deleteGameShortcut(entry) },
             onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
             onCreateContainer = { req -> createContainer(req) },
