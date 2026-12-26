@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -326,176 +327,190 @@ fun HandheldControlsPage(
     onEditProfileBindings: (HandheldProfileEntry) -> Unit,
     onOpenClassicControls: () -> Unit
 ) {
-    LazyColumn(
+    Column(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("手柄与输入", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("已连接 ${pads.size} 个实体手柄 · ${profiles.size} 套布局方案", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
-                }
-                GlassActionChip(
-                    text = "新建方案",
-                    icon = Icons.Outlined.Add,
-                    accent = accent,
-                    primary = true,
-                    glassOpacity = glassOpacity,
-                    onClick = onOpenNewProfile
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("手柄与输入", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("已连接 ${pads.size} 个手柄 · ${profiles.size} 套方案", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
             }
+            GlassActionChip(
+                text = "新建方案",
+                icon = Icons.Outlined.Add,
+                accent = accent,
+                primary = true,
+                glassOpacity = glassOpacity,
+                onClick = onOpenNewProfile
+            )
         }
 
-        item {
-            GlassSectionCard("已连接控制器", Icons.Outlined.SportsEsports, accent, glassOpacity) {
-                if (pads.isEmpty()) {
-                    Text(
-                        text = "未检测到实体手柄。连接蓝牙或 USB 手柄后会自动显示电量与震动测试。",
-                        color = Color.White.copy(alpha = 0.68f),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                } else {
-                    pads.forEachIndexed { idx, pad ->
-                        if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.size(38.dp).accentGlassSurface(accent, CircleShape),
-                                contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Left column: Connected controllers + stability & disconnect protection
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassSectionCard("已连接控制器", Icons.Outlined.SportsEsports, accent, glassOpacity) {
+                    if (pads.isEmpty()) {
+                        Text(
+                            text = "未检测到实体手柄。连接蓝牙或 USB 手柄后会自动显示电量与震动测试。",
+                            color = Color.White.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        pads.forEachIndexed { idx, pad ->
+                            if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Outlined.SportsEsports, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(20.dp))
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(pad.name, color = Color.White, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val sub = when {
-                                    pad.batteryPercent < 0 -> "已连接（设备未上报电量）"
-                                    pad.batteryCharging -> "电量 ${pad.batteryPercent}% · 充电中"
-                                    else -> "电量 ${pad.batteryPercent}%"
+                                Box(
+                                    modifier = Modifier.size(34.dp).accentGlassSurface(accent, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Outlined.SportsEsports, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(18.dp))
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (pad.batteryPercent >= 0) {
-                                        Icon(
-                                            if (pad.batteryCharging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd,
-                                            null,
-                                            tint = if (pad.batteryCharging) Color(0xFF7CE38B) else Color.White.copy(alpha = 0.72f),
-                                            modifier = Modifier.size(14.dp)
-                                        )
+                                Column(Modifier.weight(1f)) {
+                                    Text(pad.name, color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val sub = when {
+                                        pad.batteryPercent < 0 -> "已连接（未上报电量）"
+                                        pad.batteryCharging -> "电量 ${pad.batteryPercent}% · 充电中"
+                                        else -> "电量 ${pad.batteryPercent}%"
                                     }
-                                    Text(sub, color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (pad.batteryPercent >= 0) {
+                                            Icon(
+                                                if (pad.batteryCharging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd,
+                                                null,
+                                                tint = if (pad.batteryCharging) Color(0xFF7CE38B) else Color.White.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        Text(sub, color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (pad.hasVibrator) {
+                                    GlassActionChip(
+                                        text = "震动",
+                                        icon = Icons.Outlined.Vibration,
+                                        accent = accent,
+                                        primary = false,
+                                        glassOpacity = glassOpacity,
+                                        onClick = { onTestRumble(pad) }
+                                    )
                                 }
                             }
-                            if (pad.hasVibrator) {
+                        }
+                    }
+                }
+
+                GlassSectionCard("稳定性与断线保护", Icons.Outlined.Memory, accent, glassOpacity) {
+                    GlassSwitchSettingRow(
+                        title = "常驻虚拟手柄",
+                        subtitle = "关闭触控按键时依然保留虚拟手柄槽位在线",
+                        checked = config.alwaysOnVirtual,
+                        accent = accent,
+                        onCheckedChange = { onConfigChanged(config.copy(alwaysOnVirtual = it)) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    GlassSwitchSettingRow(
+                        title = "手柄断开时自动暂停",
+                        subtitle = "断线超过保护延迟后自动暂停游戏进程",
+                        checked = config.autoPauseDisconnect,
+                        accent = accent,
+                        onCheckedChange = { onConfigChanged(config.copy(autoPauseDisconnect = it)) }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("断线保护延迟", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(200, 400, 800, 1500).forEach { ms ->
+                                val selected = config.disconnectDebounceMs == ms
+                                Box(
+                                    modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassOpacity * 0.8f))
+                                        .clickable { onConfigChanged(config.copy(disconnectDebounceMs = ms)) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "${ms}ms",
+                                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right column: Key layout profiles
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassSectionCard("按键布局方案", Icons.Outlined.Tune, accent, glassOpacity) {
+                    if (profiles.isEmpty()) {
+                        Text(
+                            text = "暂无自定义方案。点击右上角「新建方案」开始创建触控布局或手柄映射。",
+                            color = Color.White.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        profiles.forEachIndexed { idx, profile ->
+                            if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = profile.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${profile.elementCount} 个控件",
+                                        color = Color.White.copy(alpha = 0.60f),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                                 GlassActionChip(
-                                    text = "震动测试",
-                                    icon = Icons.Outlined.Vibration,
+                                    text = "触控",
+                                    icon = Icons.Outlined.Tune,
                                     accent = accent,
                                     primary = false,
                                     glassOpacity = glassOpacity,
-                                    onClick = { onTestRumble(pad) }
+                                    onClick = { onEditProfileTouch(profile) }
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            GlassSectionCard("按键布局方案", Icons.Outlined.Tune, accent, glassOpacity) {
-                if (profiles.isEmpty()) {
-                    Text(
-                        text = "暂无自定义方案。点击右上角「新建方案」开始创建触控布局或手柄映射。",
-                        color = Color.White.copy(alpha = 0.68f),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                } else {
-                    profiles.forEachIndexed { idx, profile ->
-                        if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.name,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${profile.elementCount} 个控件",
-                                    color = Color.White.copy(alpha = 0.62f),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            GlassActionChip(
-                                text = "触控布局",
-                                icon = Icons.Outlined.Tune,
-                                accent = accent,
-                                primary = false,
-                                glassOpacity = glassOpacity,
-                                onClick = { onEditProfileTouch(profile) }
-                            )
-                            GlassActionChip(
-                                text = "实体绑定",
-                                icon = Icons.Outlined.SportsEsports,
-                                accent = accent,
-                                primary = false,
-                                glassOpacity = glassOpacity,
-                                onClick = { onEditProfileBindings(profile) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            GlassSectionCard("稳定性与断线保护", Icons.Outlined.Memory, accent, glassOpacity) {
-                GlassSwitchSettingRow(
-                    title = "常驻虚拟手柄",
-                    subtitle = "即使关闭屏幕触控按键，游戏启动时仍保留虚拟手柄槽位在线",
-                    checked = config.alwaysOnVirtual,
-                    accent = accent,
-                    onCheckedChange = { onConfigChanged(config.copy(alwaysOnVirtual = it)) }
-                )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                GlassSwitchSettingRow(
-                    title = "手柄断开时自动暂停游戏",
-                    subtitle = "蓝牙掉线或 USB 拔出超过保护延迟后自动暂停 Wine 进程",
-                    checked = config.autoPauseDisconnect,
-                    accent = accent,
-                    onCheckedChange = { onConfigChanged(config.copy(autoPauseDisconnect = it)) }
-                )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("断线保护延迟", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(200, 400, 800, 1500).forEach { ms ->
-                            val selected = config.disconnectDebounceMs == ms
-                            Box(
-                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = glassOpacity * 0.8f))
-                                    .clickable { onConfigChanged(config.copy(disconnectDebounceMs = ms)) }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = "${ms} ms",
-                                    color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                GlassActionChip(
+                                    text = "绑定",
+                                    icon = Icons.Outlined.SportsEsports,
+                                    accent = accent,
+                                    primary = false,
+                                    glassOpacity = glassOpacity,
+                                    onClick = { onEditProfileBindings(profile) }
                                 )
                             }
                         }
@@ -528,242 +543,224 @@ fun HandheldSettingsPage(
     onOpenClassicSettings: () -> Unit,
     onOpenClassicLibrary: () -> Unit
 ) {
-    LazyColumn(
+    Column(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Column {
-                Text("系统设置", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("PocketDeck 视觉、存储、驱动与常用工具", color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall)
-            }
+        Column {
+            Text("系统设置", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("PocketDeck 视觉、存储、驱动与常用工具", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
         }
 
-        item {
-            GlassSectionCard("存储空间", Icons.Outlined.Storage, accent, visualConfig.glassOpacity) {
-                val ratio = if (storageInfo.totalBytes > 0L) {
-                    (storageInfo.usedBytes.toFloat() / storageInfo.totalBytes.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                val usedGb = storageInfo.usedBytes / (1024f * 1024f * 1024f)
-                val totalGb = storageInfo.totalBytes / (1024f * 1024f * 1024f)
-                val freeGb = storageInfo.freeBytes / (1024f * 1024f * 1024f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (storageInfo.totalBytes > 0L) {
-                            String.format(java.util.Locale.US, "已用 %.1f GB / %.1f GB", usedGb, totalGb)
-                        } else "正在读取存储信息…",
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (storageInfo.totalBytes > 0L) {
-                        Text(
-                            text = String.format(java.util.Locale.US, "可用 %.1f GB", freeGb),
-                            color = accent,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                LinearProgressIndicator(
-                    progress = { ratio },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(HandheldGlass.PillShape),
-                    color = if (ratio > 0.90f) Color(0xFFFF8A80) else accent,
-                    trackColor = Color.White.copy(alpha = 0.16f)
-                )
-            }
-        }
-
-        item {
-            GlassSectionCard("运行环境与已安装驱动", Icons.Outlined.Memory, accent, visualConfig.glassOpacity) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("默认 Wine 版本", Modifier.weight(1f), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
-                    GlassMetaBadge(wineVersionLabel.ifEmpty { "内置" }, visualConfig.glassOpacity)
-                }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                if (installedDrivers.isEmpty()) {
-                    Text(
-                        text = "当前仅使用内置图形驱动。可通过下方「组件与驱动设置」导入 Turnip / Adrenotools 驱动。",
-                        color = Color.White.copy(alpha = 0.65f),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    Text(
-                        text = "已安装 ${installedDrivers.size} 个 Adrenotools 驱动",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    installedDrivers.forEach { drv ->
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Left column: Appearance & glass + Startup / Saves / Auto Cover Sync
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassSectionCard("外观与毛玻璃效果", Icons.Outlined.Tune, accent, visualConfig.glassOpacity) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("主题强调色", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = drv.name.ifEmpty { drv.id },
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (drv.version.isNotEmpty()) {
-                                GlassMetaBadge(drv.version, visualConfig.glassOpacity)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            GlassSectionCard("外观与毛玻璃效果", Icons.Outlined.Tune, accent, visualConfig.glassOpacity) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("主题强调色", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HandheldVisualConfig.ACCENT_PRESETS.forEach { (id, label) ->
-                            val selected = visualConfig.accentPreset == id
-                            val chipColor = HandheldVisualConfig.resolveAccent(id, accent)
-                            Row(
-                                modifier = (if (selected) Modifier.accentGlassSurface(chipColor, HandheldGlass.PillShape)
-                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = visualConfig.glassOpacity * 0.8f))
-                                    .clickable { onVisualConfigChanged(visualConfig.copy(accentPreset = id)) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (!selected) {
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(chipColor))
+                            HandheldVisualConfig.ACCENT_PRESETS.forEach { (id, label) ->
+                                val selected = visualConfig.accentPreset == id
+                                val chipColor = HandheldVisualConfig.resolveAccent(id, accent)
+                                Row(
+                                    modifier = (if (selected) Modifier.accentGlassSurface(chipColor, HandheldGlass.PillShape)
+                                    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = visualConfig.glassOpacity * 0.8f))
+                                        .clickable { onVisualConfigChanged(visualConfig.copy(accentPreset = id)) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (!selected) {
+                                        Box(Modifier.size(7.dp).clip(CircleShape).background(chipColor))
+                                    }
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
                                 }
-                                Text(
-                                    text = label,
-                                    color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
                             }
                         }
                     }
-                }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("背景模糊强度", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0 to "柔和", 1 to "标准", 2 to "强烈").forEach { (lvl, label) ->
-                            val selected = visualConfig.blurLevel == lvl
-                            Box(
-                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = visualConfig.glassOpacity * 0.8f))
-                                    .clickable { onVisualConfigChanged(visualConfig.copy(blurLevel = lvl)) }
-                                    .padding(horizontal = 16.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("毛玻璃不透明度", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("${(visualConfig.glassOpacity * 100).toInt()}%", color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(
-                        value = visualConfig.glassOpacity,
-                        onValueChange = { onVisualConfigChanged(visualConfig.copy(glassOpacity = it)) },
-                        valueRange = 0.35f..0.85f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accent,
-                            activeTrackColor = accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.20f)
-                        )
-                    )
-                }
-            }
-        }
-
-        item {
-            GlassSectionCard("启动与存档保护", Icons.Outlined.Save, accent, visualConfig.glassOpacity) {
-                GlassSwitchSettingRow(
-                    title = stringResource(R.string.handheld_default_launch),
-                    subtitle = stringResource(R.string.handheld_default_launch_desc),
-                    checked = defaultLaunchHandheld,
-                    accent = accent,
-                    onCheckedChange = onDefaultLaunchChanged
-                )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                GlassSwitchSettingRow(
-                    title = "全部游戏自动备份存档",
-                    subtitle = "正常退出时保留最近 5 个版本，异常退出另存 crash-candidate.zip.bak",
-                    checked = globalAutoBackup,
-                    accent = accent,
-                    onCheckedChange = onGlobalAutoBackupChanged
-                )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                GlassSwitchSettingRow(
-                    title = "启动时自动补全缺失封面",
-                    subtitle = "优先使用 SteamGridDB（支持自定义 Key），未命中自动回退 Steam 商店封面（支持中文名）",
-                    checked = autoSyncCovers,
-                    accent = accent,
-                    onCheckedChange = onAutoSyncCoversChanged
-                )
-            }
-        }
-
-        item {
-            var showAdvanced by remember { mutableStateOf(false) }
-            GlassSectionCard("工具与扩展", Icons.Outlined.Settings, accent, visualConfig.glassOpacity) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ToolTileButton("Steam", Icons.Outlined.SportsEsports, visualConfig.glassOpacity, Modifier.weight(1f), onOpenSteam)
-                    ToolTileButton("容器预设", Icons.Outlined.Dns, visualConfig.glassOpacity, Modifier.weight(1f), onOpenContainersSettings)
-                    ToolTileButton("实验室", Icons.Outlined.Tune, visualConfig.glassOpacity, Modifier.weight(1f), onOpenLabs)
-                    ToolTileButton("GPU 测试", Icons.Outlined.Speed, visualConfig.glassOpacity, Modifier.weight(1f), onOpenGpuTests)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ToolTileButton("文件管理", Icons.Outlined.FolderOpen, visualConfig.glassOpacity, Modifier.weight(1f), onOpenFileManager)
-                    ToolTileButton(
-                        if (showAdvanced) "收起高级兼容" else "高级兼容工具",
-                        Icons.Outlined.Settings,
-                        visualConfig.glassOpacity,
-                        Modifier.weight(1f)
-                    ) { showAdvanced = !showAdvanced }
-                }
-                if (showAdvanced) {
                     HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                    Text(
-                        text = "仅用于驱动下载、旧式环境变量与底层兼容调试",
-                        color = Color.White.copy(alpha = 0.58f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ToolTileButton("组件与驱动设置", Icons.Outlined.Settings, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicSettings)
+                        Text("模糊", color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0 to "柔和", 1 to "标准", 2 to "强烈").forEach { (lvl, label) ->
+                                val selected = visualConfig.blurLevel == lvl
+                                Box(
+                                    modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                    else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = visualConfig.glassOpacity * 0.8f))
+                                        .clickable { onVisualConfigChanged(visualConfig.copy(blurLevel = lvl)) }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("毛玻璃不透明度", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Text("${(visualConfig.glassOpacity * 100).toInt()}%", color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = visualConfig.glassOpacity,
+                            onValueChange = { onVisualConfigChanged(visualConfig.copy(glassOpacity = it)) },
+                            valueRange = 0.35f..0.85f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = accent,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.20f)
+                            )
+                        )
+                    }
+                }
+
+                GlassSectionCard("启动与自动化", Icons.Outlined.Save, accent, visualConfig.glassOpacity) {
+                    GlassSwitchSettingRow(
+                        title = stringResource(R.string.handheld_default_launch),
+                        subtitle = stringResource(R.string.handheld_default_launch_desc),
+                        checked = defaultLaunchHandheld,
+                        accent = accent,
+                        onCheckedChange = onDefaultLaunchChanged
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    GlassSwitchSettingRow(
+                        title = "全部游戏自动备份存档",
+                        subtitle = "保留最近 5 个版本 + 异常退出候选",
+                        checked = globalAutoBackup,
+                        accent = accent,
+                        onCheckedChange = onGlobalAutoBackupChanged
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    GlassSwitchSettingRow(
+                        title = "启动时自动补全缺失封面",
+                        subtitle = "SteamGridDB 优先，未命中回退 Steam 商店",
+                        checked = autoSyncCovers,
+                        accent = accent,
+                        onCheckedChange = onAutoSyncCoversChanged
+                    )
+                }
+            }
+
+            // Right column: Storage + Runtime/Drivers + Tools
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassSectionCard("存储空间", Icons.Outlined.Storage, accent, visualConfig.glassOpacity) {
+                    val ratio = if (storageInfo.totalBytes > 0L) {
+                        (storageInfo.usedBytes.toFloat() / storageInfo.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    val usedGb = storageInfo.usedBytes / (1024f * 1024f * 1024f)
+                    val totalGb = storageInfo.totalBytes / (1024f * 1024f * 1024f)
+                    val freeGb = storageInfo.freeBytes / (1024f * 1024f * 1024f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (storageInfo.totalBytes > 0L) {
+                                String.format(java.util.Locale.US, "已用 %.1f / %.1f GB", usedGb, totalGb)
+                            } else "正在读取…",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (storageInfo.totalBytes > 0L) {
+                            Text(
+                                text = String.format(java.util.Locale.US, "可用 %.1f GB", freeGb),
+                                color = accent,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(HandheldGlass.PillShape),
+                        color = if (ratio > 0.90f) Color(0xFFFF8A80) else accent,
+                        trackColor = Color.White.copy(alpha = 0.16f)
+                    )
+                }
+
+                GlassSectionCard("运行环境与驱动", Icons.Outlined.Memory, accent, visualConfig.glassOpacity) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("默认 Wine", Modifier.weight(1f), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                        GlassMetaBadge(wineVersionLabel.ifEmpty { "内置" }, visualConfig.glassOpacity)
+                    }
+                    if (installedDrivers.isNotEmpty()) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                        installedDrivers.take(4).forEach { drv ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = drv.name.ifEmpty { drv.id },
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (drv.version.isNotEmpty()) {
+                                    GlassMetaBadge(drv.version, visualConfig.glassOpacity)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GlassSectionCard("工具与扩展", Icons.Outlined.Settings, accent, visualConfig.glassOpacity) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ToolTileButton("Steam", Icons.Outlined.SportsEsports, visualConfig.glassOpacity, Modifier.weight(1f), onOpenSteam)
+                        ToolTileButton("容器预设", Icons.Outlined.Dns, visualConfig.glassOpacity, Modifier.weight(1f), onOpenContainersSettings)
+                        ToolTileButton("实验室", Icons.Outlined.Tune, visualConfig.glassOpacity, Modifier.weight(1f), onOpenLabs)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ToolTileButton("GPU 测试", Icons.Outlined.Speed, visualConfig.glassOpacity, Modifier.weight(1f), onOpenGpuTests)
+                        ToolTileButton("文件管理", Icons.Outlined.FolderOpen, visualConfig.glassOpacity, Modifier.weight(1f), onOpenFileManager)
+                        ToolTileButton("组件驱动", Icons.Outlined.Settings, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicSettings)
                     }
                 }
             }
@@ -788,8 +785,8 @@ private fun GlassSectionCard(
                 topHighlightAlpha = 0.30f,
                 accentTint = accent
             )
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(15.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -49,14 +49,18 @@ import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,8 +69,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -268,17 +274,22 @@ fun HandheldHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             HandheldTopBar(
                 activePage = activePage,
+                filter = filter,
+                coverSyncLabel = coverSyncLabel,
                 status = status,
                 accent = smoothAccent,
                 glassAlpha = glassAlpha,
-                onSelectPage = actions.onSelectPage
+                onSelectPage = actions.onSelectPage,
+                onSelectFilter = actions.onSelectFilter,
+                onSyncAllCovers = actions.onSyncAllCovers,
+                onAddGame = { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) }
             )
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Smooth crossfade between native Compose pages
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -568,97 +579,311 @@ private fun LibraryPageBody(
     glassAlpha: Float,
     actions: HandheldActions
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Sub-filter pills row inside Library
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SmallFilterPill(stringResource(R.string.handheld_tab_all), filter == HandheldFilter.ALL, accent, glassAlpha) {
-                actions.onSelectFilter(HandheldFilter.ALL)
-            }
-            SmallFilterPill(stringResource(R.string.handheld_tab_recent), filter == HandheldFilter.RECENT, accent, glassAlpha) {
-                actions.onSelectFilter(HandheldFilter.RECENT)
-            }
-            SmallFilterPill(stringResource(R.string.handheld_tab_favorites), filter == HandheldFilter.FAVORITES, accent, glassAlpha) {
-                actions.onSelectFilter(HandheldFilter.FAVORITES)
-            }
-            Spacer(Modifier.weight(1f))
-            if (filteredGames.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.handheld_game_count, filteredGames.size),
-                    color = Color.White.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-            if (allGames.isNotEmpty()) {
-                SmallFilterPill(coverSyncLabel ?: "↻ 同步封面", coverSyncLabel != null, accent, glassAlpha) {
-                    actions.onSyncAllCovers()
-                }
-            }
-            SmallFilterPill("＋ 添加游戏", false, accent, glassAlpha) {
-                actions.onOpenOverlay(HandheldOverlay.ADD_GAME)
+    when {
+        loading -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = accent)
             }
         }
-
-        Spacer(Modifier.height(6.dp))
-
-        when {
-            loading -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent)
+        allGames.isEmpty() -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyShelfGlassCard(
+                    accent = accent,
+                    glassAlpha = glassAlpha,
+                    onAddGame = { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) },
+                    onOpenSteam = actions.onOpenSteam,
+                    onOpenContainers = { actions.onSelectPage(HandheldPage.CONTAINERS) }
+                )
+            }
+        }
+        filteredGames.isEmpty() -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier
+                        .glassSurface(shape = HandheldGlass.PanelShape, fillAlpha = glassAlpha, accentTint = accent)
+                        .padding(horizontal = 32.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(stringResource(R.string.handheld_empty_category), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    GlassPillButton(stringResource(R.string.handheld_tab_all), Icons.Outlined.Apps, accent, true, glassAlpha) {
+                        actions.onSelectFilter(HandheldFilter.ALL)
+                    }
                 }
             }
-            allGames.isEmpty() -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyShelfGlassCard(
+        }
+        else -> {
+            val activeGame = selectedGame ?: filteredGames.first()
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val posterHeight = (maxHeight * 0.88f).coerceIn(200.dp, 340.dp)
+                val posterWidth = posterHeight * 0.68f
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp)
+                ) {
+                    // Left: Large, dramatic 2:3 vertical game poster (no duplicate title overlay)
+                    HeroPosterCard(
+                        game = activeGame,
                         accent = accent,
-                        glassAlpha = glassAlpha,
-                        onAddGame = { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) },
-                        onOpenSteam = actions.onOpenSteam,
-                        onOpenContainers = { actions.onSelectPage(HandheldPage.CONTAINERS) }
+                        width = posterWidth,
+                        height = posterHeight,
+                        onClick = { actions.onLaunch(activeGame) }
                     )
-                }
-            }
-            filteredGames.isEmpty() -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+
+                    // Right: Clean open breathing room with title, single metadata line, action row & thumbnail strip
                     Column(
-                        modifier = Modifier
-                            .glassSurface(shape = HandheldGlass.PanelShape, fillAlpha = glassAlpha, accentTint = accent)
-                            .padding(horizontal = 28.dp, vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(stringResource(R.string.handheld_empty_category), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        GlassPillButton(stringResource(R.string.handheld_tab_all), Icons.Outlined.Apps, accent, true, glassAlpha) {
-                            actions.onSelectFilter(HandheldFilter.ALL)
+                        AnimatedContent(
+                            targetState = activeGame,
+                            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                            label = "heroText"
+                        ) { current ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = current.name,
+                                    color = Color.White,
+                                    fontSize = 30.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val metaParts = buildList {
+                                    add(current.rendererLabel)
+                                    if (current.containerName.isNotEmpty()) add(current.containerName)
+                                    if (current.playtimeMillis > 0L) add(formatPlaytimeCompact(current.playtimeMillis))
+                                    if (current.hasLastGoodSnapshot) add("已存快照")
+                                    if (coverSyncLabel != null) add(coverSyncLabel)
+                                }
+                                Text(
+                                    text = metaParts.joinToString("  ·  "),
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Compact PS5-style action row
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassPillButton(
+                                text = "启动",
+                                icon = Icons.Outlined.PlayArrow,
+                                accent = accent,
+                                primary = true,
+                                glassAlpha = glassAlpha,
+                                onClick = { actions.onLaunch(activeGame) }
+                            )
+                            GlassIconButton(
+                                icon = if (activeGame.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = stringResource(if (activeGame.favorite) R.string.handheld_unfavorite else R.string.handheld_favorite),
+                                glassAlpha = glassAlpha,
+                                onClick = { actions.onToggleFavorite(activeGame) }
+                            )
+                            GlassIconButton(
+                                icon = Icons.Outlined.MoreHoriz,
+                                contentDescription = stringResource(R.string.handheld_more),
+                                glassAlpha = glassAlpha,
+                                onClick = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) }
+                            )
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+
+                        // Horizontal thumbnail strip for quick switching (always feels full & balanced)
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(safeIndex, filteredGames.size) {
+                            if (safeIndex in filteredGames.indices) {
+                                listState.animateScrollToItem(safeIndex)
+                            }
+                        }
+                        LazyRow(
+                            state = listState,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(items = filteredGames, key = { _, item -> item.shortcutPath }) { index, game ->
+                                val selected = index == safeIndex
+                                HeroMiniThumbnail(
+                                    game = game,
+                                    selected = selected,
+                                    accent = accent,
+                                    onClick = {
+                                        if (selected) actions.onLaunch(game) else actions.onSelectIndex(index)
+                                    }
+                                )
+                            }
+                            if (filteredGames.size < 4) {
+                                item(key = "__add_game_tile__") {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(106.dp)
+                                            .height(64.dp)
+                                            .glassSurface(
+                                                shape = HandheldGlass.InnerCardShape,
+                                                fillAlpha = 0.28f,
+                                                topHighlightAlpha = 0.16f
+                                            )
+                                            .clickable { actions.onOpenOverlay(HandheldOverlay.ADD_GAME) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = "添加游戏",
+                                            tint = Color.White.copy(alpha = 0.70f),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            else -> {
-                if (selectedGame != null) {
-                    HeroInfoBand(
-                        game = selectedGame,
-                        accent = accent,
-                        glassAlpha = glassAlpha,
-                        onLaunch = { actions.onLaunch(selectedGame) },
-                        onToggleFav = { actions.onToggleFavorite(selectedGame) },
-                        onMore = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) }
+        }
+    }
+}
+
+@Composable
+private fun HeroPosterCard(
+    game: HandheldGameEntry,
+    accent: Color,
+    width: Dp,
+    height: Dp,
+    onClick: () -> Unit
+) {
+    val artBitmap by produceState<Bitmap?>(
+        initialValue = game.cardArtPath?.let { LibraryImageCache.peek(LibraryImageCache.thumbnailKeyFor(it)) } ?: game.fallbackIcon,
+        key1 = game.cardArtPath
+    ) {
+        val path = game.cardArtPath
+        value = if (path == null) game.fallbackIcon
+        else withContext(Dispatchers.IO) { LibraryImageCache.loadThumbnail(path) ?: game.fallbackIcon }
+    }
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = 0.85f),
+            accent.copy(alpha = 0.92f),
+            Color.White.copy(alpha = 0.45f)
+        )
+    )
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .graphicsLayer {
+                shadowElevation = 36f
+                shape = HandheldGlass.CardShape
+                clip = false
+            }
+            .clip(HandheldGlass.CardShape)
+            .background(Color(0xFF151924))
+            .border(width = 2.dp, brush = borderBrush, shape = HandheldGlass.CardShape)
+            .clickable(onClick = onClick)
+    ) {
+        val bmp = artBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            val isPoster = game.coverPath != null || game.bannerPath != null
+            if (isPoster) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = game.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), Color(0xFF171C28)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = game.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(width * 0.52f).clip(HandheldGlass.InnerCardShape)
                     )
                 }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.28f), Color(0xFF131720)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.SportsEsports, game.name, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(52.dp))
+            }
+        }
+        if (game.favorite) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(26.dp)
+                    .glassSurface(shape = CircleShape, fillAlpha = 0.56f, accentTint = accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Star, null, tint = Color(0xFFFFD54F), modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
 
-                Spacer(Modifier.height(4.dp))
-
-                HandheldCardCarousel(
-                    games = filteredGames,
-                    selectedIndex = safeIndex,
-                    accent = accent,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    onSelect = actions.onSelectIndex,
-                    onLaunch = actions.onLaunch
-                )
+@Composable
+private fun HeroMiniThumbnail(
+    game: HandheldGameEntry,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val thumbPath = game.bannerPath ?: game.coverPath ?: game.iconPath
+    val bmp by produceState<Bitmap?>(
+        initialValue = thumbPath?.let { LibraryImageCache.peek(LibraryImageCache.thumbnailKeyFor(it)) } ?: game.fallbackIcon,
+        key1 = thumbPath
+    ) {
+        value = if (thumbPath == null) game.fallbackIcon
+        else withContext(Dispatchers.IO) { LibraryImageCache.loadThumbnail(thumbPath) ?: game.fallbackIcon }
+    }
+    Box(
+        modifier = Modifier
+            .width(106.dp)
+            .height(64.dp)
+            .clip(HandheldGlass.InnerCardShape)
+            .background(Color(0xFF151924))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) accent else Color.White.copy(alpha = 0.16f),
+                shape = HandheldGlass.InnerCardShape
+            )
+            .graphicsLayer { alpha = if (selected) 1f else 0.72f }
+            .clickable(onClick = onClick)
+    ) {
+        val image = bmp
+        if (image != null && !image.isRecycled) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = game.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.SportsEsports, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -731,23 +956,27 @@ private fun BlurredBackdropLayer(backdrop: Bitmap?, accent: Color) {
 @Composable
 private fun HandheldTopBar(
     activePage: HandheldPage,
+    filter: HandheldFilter,
+    coverSyncLabel: String?,
     status: HandheldStatus,
     accent: Color,
     glassAlpha: Float,
-    onSelectPage: (HandheldPage) -> Unit
+    onSelectPage: (HandheldPage) -> Unit,
+    onSelectFilter: (HandheldFilter) -> Unit,
+    onSyncAllCovers: () -> Unit,
+    onAddGame: () -> Unit
 ) {
+    var filterMenuOpen by remember { mutableStateOf(false) }
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Unified top-level glass navigation bar (LB / RB)
+        // Left: Minimalist icon-only page tabs with subtle glowing underline indicator
         Row(
-            modifier = Modifier
-                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.88f)
-                .padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             HandheldPage.values().forEach { page ->
                 val selected = page == activePage
@@ -757,26 +986,26 @@ private fun HandheldTopBar(
                     HandheldPage.CONTROLS -> Icons.Outlined.SportsEsports
                     HandheldPage.SETTINGS -> Icons.Outlined.Settings
                 }
-                Row(
-                    modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
-                    else Modifier.clip(HandheldGlass.PillShape))
+                Column(
+                    modifier = Modifier
+                        .clip(HandheldGlass.KeycapShape)
                         .clickable { onSelectPage(page) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = null,
-                        tint = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.82f),
-                        modifier = Modifier.size(14.dp)
+                        contentDescription = page.label,
+                        tint = if (selected) Color.White else Color.White.copy(alpha = 0.48f),
+                        modifier = Modifier.size(21.dp)
                     )
-                    Text(
-                        text = page.label,
-                        color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.86f),
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 18.dp else 0.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) accent else Color.Transparent)
                     )
                 }
             }
@@ -784,33 +1013,84 @@ private fun HandheldTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        // Status capsule (compact)
+        // Right: Tiny icon-only quick actions (only on Library) + minimal battery/clock
         Row(
-            modifier = Modifier
-                .glassSurface(shape = HandheldGlass.PillShape, fillAlpha = glassAlpha * 0.84f)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (activePage == HandheldPage.LIBRARY) {
+                Box {
+                    Icon(
+                        imageVector = Icons.Outlined.FilterList,
+                        contentDescription = "筛选",
+                        tint = if (filter != HandheldFilter.ALL) accent else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { filterMenuOpen = true }
+                    )
+                    DropdownMenu(
+                        expanded = filterMenuOpen,
+                        onDismissRequest = { filterMenuOpen = false },
+                        modifier = Modifier.background(Color(0xFF141A26))
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.handheld_tab_all), color = if (filter == HandheldFilter.ALL) accent else Color.White) },
+                            onClick = { onSelectFilter(HandheldFilter.ALL); filterMenuOpen = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.handheld_tab_recent), color = if (filter == HandheldFilter.RECENT) accent else Color.White) },
+                            onClick = { onSelectFilter(HandheldFilter.RECENT); filterMenuOpen = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.handheld_tab_favorites), color = if (filter == HandheldFilter.FAVORITES) accent else Color.White) },
+                            onClick = { onSelectFilter(HandheldFilter.FAVORITES); filterMenuOpen = false }
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "同步封面",
+                    tint = if (coverSyncLabel != null) accent else Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { onSyncAllCovers() }
+                )
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable { onAddGame() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = "添加游戏",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
             if (status.connectedPads > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Icon(Icons.Outlined.SportsEsports, null, tint = accent, modifier = Modifier.size(14.dp))
-                    Text(stringResource(R.string.handheld_pads_connected, status.connectedPads), color = Color.White.copy(alpha = 0.90f), fontSize = 11.sp)
+                    Text("${status.connectedPads}", color = Color.White.copy(alpha = 0.80f), fontSize = 11.sp)
                 }
             }
             if (status.batteryPercent >= 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${status.batteryPercent}%", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
                     Icon(
                         if (status.batteryCharging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd,
                         null,
-                        tint = if (status.batteryCharging) Color(0xFF7CE38B) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(14.dp)
+                        tint = if (status.batteryCharging) Color(0xFF7CE38B) else Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(15.dp)
                     )
-                    Text("${status.batteryPercent}%", color = Color.White.copy(alpha = 0.90f), fontSize = 11.sp)
                 }
             }
             if (status.clockText.isNotEmpty()) {
-                Text(status.clockText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(status.clockText, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -181,9 +181,9 @@ fun HandheldGameDetailSheet(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 420.dp, max = 760.dp)
-                .fillMaxWidth(0.84f)
-                .fillMaxHeight(0.84f)
+                .widthIn(min = 460.dp, max = 920.dp)
+                .fillMaxWidth(0.90f)
+                .fillMaxHeight(0.88f)
                 .glassSurface(
                     shape = HandheldGlass.PanelShape,
                     fillColor = Color(0xFF101521),
@@ -196,8 +196,8 @@ fun HandheldGameDetailSheet(
                     indication = null,
                     onClick = {}
                 )
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
             Row(
