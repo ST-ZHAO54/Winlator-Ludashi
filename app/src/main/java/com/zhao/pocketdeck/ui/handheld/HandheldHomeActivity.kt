@@ -36,7 +36,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.preference.PreferenceManager
 import com.zhao.pocketdeck.ControlsEditorActivity
 import com.zhao.pocketdeck.ExternalControllerBindingsActivity
-import com.zhao.pocketdeck.MainActivity
 import com.zhao.pocketdeck.R
 import com.zhao.pocketdeck.XServerDisplayActivity
 import com.zhao.pocketdeck.XrActivity
@@ -237,11 +236,11 @@ class HandheldHomeActivity : AppCompatActivity() {
             onOpenContainersSettings = { startActivity(Intent(this, ContainersSettingsActivity::class.java)) },
             onOpenLabs = { startActivity(Intent(this, WinlatorLabsActivity::class.java)) },
             onOpenGpuTests = { startActivity(Intent(this, GpuTestsActivity::class.java)) },
-            onOpenFileManager = { openClassic(R.id.main_menu_file_manager) },
-            onOpenClassicLibrary = { openClassic(R.id.main_menu_shortcuts) },
-            onOpenClassicContainers = { openClassic(R.id.main_menu_containers) },
-            onOpenClassicControls = { openClassic(R.id.main_menu_input_controls) },
-            onOpenClassicSettings = { openClassic(R.id.main_menu_settings) }
+            onOpenFileManager = { startActivity(Intent(this, PocketDeckFileManagerActivity::class.java)) },
+            onOpenClassicLibrary = { activePageState.value = HandheldPage.LIBRARY },
+            onOpenClassicContainers = { activePageState.value = HandheldPage.CONTAINERS },
+            onOpenClassicControls = { activePageState.value = HandheldPage.CONTROLS },
+            onOpenClassicSettings = { startActivity(Intent(this, PocketDeckSettingsActivity::class.java)) }
         )
 
         setContent {
@@ -1055,13 +1054,6 @@ class HandheldHomeActivity : AppCompatActivity() {
                 wineVersionLabelState.value = wineLabel
             }
         }
-    }
-
-    private fun openClassic(menuItemId: Int) {
-        startActivity(Intent(this, MainActivity::class.java).apply {
-            putExtra("force_classic_ui", true)
-            putExtra("selected_menu_item_id", menuItemId)
-        })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -170,10 +170,10 @@ internal fun FileManagerScreen(model: FileManagerModel, callbacks: FileManagerCa
     var driveSheetOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (landscape) {
+        if (landscape && activity != null) {
             LandscapeMainNavigation(activity, 0, uiStr(R.string.ui_file_manager))
         } else {
-            // The existing MainActivity toolbar owns portrait navigation.
+            // Standalone PocketDeckFileManagerActivity or portrait toolbar owns navigation.
         }
 
         Row(

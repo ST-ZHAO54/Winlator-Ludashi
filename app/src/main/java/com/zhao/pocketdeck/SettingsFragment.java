@@ -115,7 +115,9 @@ public class SettingsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         if (isLegacyMode()) applyDynamicStylesRecursively(view);
-        ((AppCompatActivity)getActivity()).getSupportActionBar().setTitle(R.string.settings);
+        if (getActivity() instanceof AppCompatActivity && ((AppCompatActivity) getActivity()).getSupportActionBar() != null) {
+            ((AppCompatActivity) getActivity()).getSupportActionBar().setTitle(R.string.settings);
+        }
     }
 
 
@@ -124,7 +126,9 @@ public class SettingsFragment extends Fragment {
     public void onResume() {
         super.onResume();
         if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).setDetailMode(false);
-        ((AppCompatActivity) requireActivity()).getSupportActionBar().setTitle(R.string.settings);
+        if (requireActivity() instanceof AppCompatActivity && ((AppCompatActivity) requireActivity()).getSupportActionBar() != null) {
+            ((AppCompatActivity) requireActivity()).getSupportActionBar().setTitle(R.string.settings);
+        }
         refreshCompose();
     }
 
@@ -339,7 +343,13 @@ public class SettingsFragment extends Fragment {
         etDownloadableContentsURL.setText(preferences.getString("downloadable_contents_url", ContentsManager.REMOTE_PROFILES));
 
         view.findViewById(R.id.BTReInstallImagefs).setOnClickListener(v -> {
-            ContentDialog.confirm(context, R.string.do_you_want_to_reinstall_imagefs, () -> ImageFsInstaller.installFromAssets((MainActivity) getActivity(), null));
+            ContentDialog.confirm(context, R.string.do_you_want_to_reinstall_imagefs, () -> {
+                if (getActivity() instanceof MainActivity) {
+                    ImageFsInstaller.installFromAssets((MainActivity) getActivity(), null);
+                } else if (getActivity() instanceof AppCompatActivity) {
+                    ImageFsInstaller.installFromAssetsSilently((AppCompatActivity) getActivity(), null);
+                }
+            });
         });
 
         view.findViewById(R.id.BTConfirm).setOnClickListener((v) -> {
@@ -374,12 +384,16 @@ public class SettingsFragment extends Fragment {
             else if (preferences.contains("wine_debug_channels")) editor.remove("wine_debug_channels");
 
             if (editor.commit()) {
-                NavigationView navigationView = getActivity().findViewById(R.id.NavigationView);
-                navigationView.setCheckedItem(R.id.main_menu_containers);
-                FragmentManager fragmentManager = getParentFragmentManager();
-                fragmentManager.beginTransaction()
-                        .replace(R.id.FLFragmentContainer, new ContainersFragment())
-                        .commit();
+                NavigationView navigationView = getActivity() != null ? getActivity().findViewById(R.id.NavigationView) : null;
+                if (navigationView != null) {
+                    navigationView.setCheckedItem(R.id.main_menu_containers);
+                    FragmentManager fragmentManager = getParentFragmentManager();
+                    fragmentManager.beginTransaction()
+                            .replace(R.id.FLFragmentContainer, new ContainersFragment())
+                            .commit();
+                } else if (getActivity() != null) {
+                    getActivity().finish();
+                }
             }
         });
 
@@ -586,7 +600,13 @@ public class SettingsFragment extends Fragment {
                 ContentDialog.confirm(
                         requireContext(),
                         R.string.do_you_want_to_reinstall_imagefs,
-                        () -> ImageFsInstaller.installFromAssets((MainActivity) requireActivity(), null)
+                        () -> {
+                            if (requireActivity() instanceof MainActivity) {
+                                ImageFsInstaller.installFromAssets((MainActivity) requireActivity(), null);
+                            } else if (requireActivity() instanceof AppCompatActivity) {
+                                ImageFsInstaller.installFromAssetsSilently((AppCompatActivity) requireActivity(), null);
+                            }
+                        }
                 );
             }
 
