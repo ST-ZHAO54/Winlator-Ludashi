@@ -1,10 +1,16 @@
 package com.zhao.pocketdeck.ui
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.BatteryManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -12,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,11 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zhao.pocketdeck.R
 import com.zhao.pocketdeck.XServerDisplayActivity
+import com.zhao.pocketdeck.core.PocketDeckPowerOptimizer
 import com.zhao.pocketdeck.ui.handheld.HandheldGlass
 import com.zhao.pocketdeck.ui.handheld.HandheldVisualConfig
+import com.zhao.pocketdeck.ui.handheld.accentGlassSurface
 import com.zhao.pocketdeck.ui.handheld.glassSurface
 import com.zhao.pocketdeck.ui.theme.*
 import com.zhao.pocketdeck.widget.SeekBar as LegacySlider
+import java.util.Locale
 
 // WinLite's unified rail/panel presentation, adapted to Ludashi's existing rendering,
 // HUD and input bindings. The native binding tree stays attached but hidden, so backend
@@ -112,6 +122,8 @@ object ModernSidebarHost {
 private data class Section(val id: Int, val icon: Int, val label: Int)
 /** Rail id of the unified controller panel (Players / Gyro / Vibration / Buttons). */
 private const val CONTROLLER_PANEL = -320
+/** Rail id of the merged PocketDeck quick-controls panel (metrics / brightness / volume / power modes / sync / screenshot). */
+private const val QUICK_PANEL = -330
 private val sections = listOf(
     Section(R.id.LLSubGraphics, R.drawable.ic_sidebar_gpu, R.string.ui_rendering),
     Section(R.id.LLSubScreen, R.drawable.ic_sidebar_effects, R.string.ui_screen),
@@ -156,10 +168,14 @@ private fun Sidebar(state: ModernSidebarController) {
         Row(Modifier.fillMaxSize()) {
             // Two independent tap buttons are always reachable; on short screens the rail scrolls.
             BoxWithConstraints(Modifier.width(58.dp).fillMaxHeight()) {
-            val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 8).coerceAtLeast(36.dp)
+            val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 9).coerceAtLeast(34.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Controller-first: keep unified Controller panel right at the top of the rail.
+                // Merged PocketDeck Quick Controls (brightness, volume, power modes, sync, screenshot).
+                RailButton(state.selected == QUICK_PANEL, { state.selected = QUICK_PANEL }, cellSize, accent) {
+                    Icon(Icons.Outlined.Tune, "快捷控制", Modifier.size(22.dp))
+                }
+                // Controller-first: keep unified Controller panel right near the top of the rail.
                 RailButton(state.selected == CONTROLLER_PANEL, { state.selected = CONTROLLER_PANEL }, cellSize, accent) {
                     Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(23.dp))
                 }
@@ -194,7 +210,12 @@ private fun Sidebar(state: ModernSidebarController) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val revision = state.revision
-                    if (panel == CONTROLLER_PANEL) {
+                    if (panel == QUICK_PANEL) {
+                        Text("快捷控制",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        if (state.opened) QuickControlsPanel(state, accent)
+                    } else if (panel == CONTROLLER_PANEL) {
                         Text(stringResource(R.string.controller_settings),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold)
@@ -468,5 +489,228 @@ private fun HudMetricCell(field: android.widget.CheckBox, checked: Boolean, modi
         Text(field.text.toString(), Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
             softWrap = field.text.contains(' '), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun QuickControlsPanel(state: ModernSidebarController, accent: Color) {
+    val activity = state.activity
+    val audioManager = remember(activity) {
+        activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val maxVol = remember(audioManager) {
+        (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
+    }
+    var brightness by remember(state.opened, state.revision) {
+        val cur = activity.window.attributes.screenBrightness
+        mutableFloatStateOf(if (cur >= 0f) cur.coerceIn(0.05f, 1f) else 0.70f)
+    }
+    var volume by remember(state.opened, state.revision) {
+        val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVol / 2)
+        mutableFloatStateOf(cur.toFloat().coerceIn(0f, maxVol.toFloat()))
+    }
+    var fpsLimit by remember(state.opened, state.revision) {
+        mutableIntStateOf(activity.sidebarCurrentFpsLimit)
+    }
+    var thermalOn by remember(state.opened, state.revision) {
+        mutableStateOf(activity.isSidebarThermalEnabled)
+    }
+    var syncMode by remember(state.opened, state.revision) {
+        mutableStateOf(activity.sidebarWineSyncMode)
+    }
+    var dynamicRefresh by remember(state.opened, state.revision) {
+        mutableStateOf(activity.isSidebarDynamicRefreshEnabled)
+    }
+    val summary = remember(state.opened, state.revision) { activity.sidebarHudSummary }
+    val batteryPct = remember(state.opened, state.revision) {
+        runCatching {
+            val batt = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lvl = batt?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batt?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (lvl >= 0 && scale > 0) Math.round(lvl * 100f / scale) else -1
+        }.getOrDefault(-1)
+    }
+    val syncStatus = remember(state.opened) { PocketDeckPowerOptimizer.getSyncStatusLabel() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 4-tile live metrics readout
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            QuickStatTile("FPS", if (summary != null && summary[0] > 0f) String.format(Locale.US, "%.0f", summary[0]) else "—", Modifier.weight(1f))
+            QuickStatTile("功耗", if (summary != null && summary[1] > 0f) String.format(Locale.US, "%.1fW", summary[1]) else "—", Modifier.weight(1f))
+            QuickStatTile("温度", if (summary != null && summary[2] > 0f) String.format(Locale.US, "%.0f°", summary[2]) else "—", Modifier.weight(1f))
+            QuickStatTile("电量", if (batteryPct >= 0) "$batteryPct%" else "—", Modifier.weight(1f))
+        }
+
+        // Brightness slider
+        Column(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("屏幕亮度", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text("${(brightness * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.Bold)
+            }
+            Slider(
+                value = brightness,
+                onValueChange = { v ->
+                    brightness = v
+                    val lp = activity.window.attributes
+                    lp.screenBrightness = v.coerceIn(0.05f, 1f)
+                    activity.window.attributes = lp
+                },
+                valueRange = 0.05f..1f,
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent)
+            )
+        }
+
+        // Volume slider
+        Column(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("媒体音量", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text("${((volume / maxVol) * 100f).toInt()}%", style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.Bold)
+            }
+            Slider(
+                value = volume,
+                onValueChange = { v ->
+                    volume = v
+                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, v.toInt().coerceIn(0, maxVol), 0)
+                },
+                valueRange = 0f..maxVol.toFloat(),
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent)
+            )
+        }
+
+        // Power modes
+        Column(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("一键能耗模式", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    Triple("续航 30", 30, true),
+                    Triple("均衡 45", 45, true),
+                    Triple("性能 不限", 0, false)
+                ).forEach { (label, limit, thermal) ->
+                    val active = fpsLimit == limit && thermalOn == thermal
+                    Box(
+                        modifier = Modifier.weight(1f)
+                            .then(
+                                if (active) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.44f)
+                            )
+                            .clickable {
+                                fpsLimit = limit
+                                thermalOn = thermal
+                                activity.applySidebarPowerMode(limit, thermal)
+                                state.refresh()
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (active) Color(0xFF0A0D14) else Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+            }
+        }
+
+        // Wine sync mode (restart to apply)
+        Column(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Wine 同步后端", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text(syncStatus, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("auto" to "自动", "esync" to "esync", "fsync" to "fsync", "ntsync" to "ntsync").forEach { (id, label) ->
+                    val active = syncMode == id
+                    Box(
+                        modifier = Modifier.weight(1f)
+                            .then(
+                                if (active) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.44f)
+                            )
+                            .clickable {
+                                syncMode = id
+                                activity.setSidebarWineSyncMode(id)
+                                Toast.makeText(activity, "已保存 $label，下次重启游戏生效", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (active) Color(0xFF0A0D14) else Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+            }
+            Text("自动模式默认保持 esync；如回放慢动作请勿开启 ntsync。",
+                style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+        }
+
+        // Dynamic refresh toggle
+        Row(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f)
+                .clickable {
+                    val next = !dynamicRefresh
+                    dynamicRefresh = next
+                    activity.setSidebarDynamicRefreshEnabled(next)
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("动态刷新率匹配", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text("默认关闭；开启后按目标帧率切 60/90Hz", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+            }
+            Switch(
+                checked = dynamicRefresh,
+                onCheckedChange = {
+                    dynamicRefresh = it
+                    activity.setSidebarDynamicRefreshEnabled(it)
+                },
+                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0A0D14), checkedTrackColor = accent)
+            )
+        }
+
+        // Quick action buttons
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.weight(1f).glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
+                    .clickable { activity.takeSidebarScreenshot() }.padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("一键截屏", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+            Box(
+                Modifier.weight(1f).glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
+                    .clickable { activity.showSidebarKeyboard() }.padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("虚拟键盘", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+        }
+        Box(
+            Modifier.fillMaxWidth().glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.46f)
+                .clickable {
+                    activity.resetSidebarControllers()
+                    Toast.makeText(activity, "已重置手柄输入状态", Toast.LENGTH_SHORT).show()
+                }.padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) { Text("重置手柄输入通道", color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun QuickStatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.36f).padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
     }
 }

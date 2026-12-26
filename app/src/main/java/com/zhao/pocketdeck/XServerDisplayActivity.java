@@ -3665,6 +3665,133 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (softButton != null) softButton.setSelected(newSoft);
     }
 
+    public float[] getSidebarHudSummary() {
+        return modernHud != null ? modernHud.getSessionSummary() : null;
+    }
+
+    public int getSidebarCurrentFpsLimit() {
+        return userBaseFpsLimit;
+    }
+
+    public boolean isSidebarThermalEnabled() {
+        return thermalFpsScalingEnabled;
+    }
+
+    public void applySidebarPowerMode(int limitFps, boolean thermalScaling) {
+        onFpsLimiterSettingsChanged(limitFps, thermalScaling);
+        if (shortcut != null) {
+            shortcut.putExtra("nativeFpsLimit", String.valueOf(limitFps));
+            shortcut.putExtra("nativeFpsLimiterEnabled", limitFps > 0 ? "1" : "0");
+            shortcut.putExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, thermalScaling ? "1" : "0");
+            shortcut.saveData();
+        } else if (container != null) {
+            container.putExtra("nativeFpsLimit", String.valueOf(limitFps));
+            container.putExtra("nativeFpsLimiterEnabled", limitFps > 0 ? "1" : "0");
+            container.putExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, thermalScaling ? "1" : "0");
+            container.saveData();
+        }
+    }
+
+    public String getSidebarWineSyncMode() {
+        String raw = shortcut != null
+                ? shortcut.getExtra("wineSyncMode", container != null ? container.getExtra("wineSyncMode", "auto") : "auto")
+                : container != null ? container.getExtra("wineSyncMode", "auto") : "auto";
+        return (raw == null || raw.isEmpty()) ? "auto" : raw;
+    }
+
+    public void setSidebarWineSyncMode(String mode) {
+        putActiveGameExtra("wineSyncMode", mode);
+        if (shortcut != null) shortcut.saveData();
+        else if (container != null) container.saveData();
+    }
+
+    public boolean isSidebarDynamicRefreshEnabled() {
+        return "1".equals(getGraphicsPreference("dynamicRefreshRate"));
+    }
+
+    public void setSidebarDynamicRefreshEnabled(boolean enabled) {
+        putActiveGameExtra("dynamicRefreshRate", enabled ? "1" : "0");
+        if (shortcut != null) shortcut.saveData();
+        else if (container != null) container.saveData();
+        if (!enabled) {
+            boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
+            float hz = highRefresh ? pickHighestRefreshRate() : 60f;
+            com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, hz);
+            refreshRate = hz;
+            if (xServerView instanceof VulkanXServerView) {
+                ((VulkanXServerView) xServerView).applyRefreshRateHint(hz);
+            }
+        } else {
+            lastAppliedEffectiveFpsLimit = Integer.MIN_VALUE;
+            applyEffectiveFpsLimitIfChanged(userBaseFpsLimit);
+        }
+    }
+
+    public void resetSidebarControllers() {
+        if (winHandler != null) winHandler.releaseAllControllerInputs();
+    }
+
+    public void showSidebarKeyboard() {
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        AppUtils.showKeyboard(this);
+    }
+
+    public void takeSidebarScreenshot() {
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        handler.postDelayed(() -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                AppUtils.showToast(this, "当前系统版本不支持快捷截屏");
+                return;
+            }
+            View decor = getWindow().getDecorView();
+            int w = decor.getWidth(), h = decor.getHeight();
+            if (w <= 0 || h <= 0) return;
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            try {
+                android.view.PixelCopy.request(getWindow(), bmp, result -> {
+                    if (result != android.view.PixelCopy.SUCCESS) {
+                        bmp.recycle();
+                        AppUtils.showToast(this, "截屏失败 (" + result + ")");
+                        return;
+                    }
+                    new Thread(() -> {
+                        String name = "PocketDeck_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".png";
+                        boolean ok = false;
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                android.content.ContentValues values = new android.content.ContentValues();
+                                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+                                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/PocketDeck");
+                                android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                                if (uri != null) {
+                                    try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                        if (out != null) ok = bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, out);
+                                    }
+                                }
+                            } else {
+                                File dir = new File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "PocketDeck");
+                                if (!dir.exists()) dir.mkdirs();
+                                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new File(dir, name))) {
+                                    ok = bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, fos);
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                            ok = false;
+                        } finally {
+                            bmp.recycle();
+                        }
+                        final boolean saved = ok;
+                        runOnUiThread(() -> AppUtils.showToast(this, saved ? "已保存截屏至 Pictures/PocketDeck" : "保存截屏失败"));
+                    }).start();
+                }, new Handler(Looper.getMainLooper()));
+            } catch (Throwable t) {
+                bmp.recycle();
+                AppUtils.showToast(this, "截屏失败: " + t.getMessage());
+            }
+        }, 220L);
+    }
+
     private int activeSidebarItemId = R.id.BTItemFPS;
     private int activeSidebarPanelId = R.id.LLSubFPS;
 
