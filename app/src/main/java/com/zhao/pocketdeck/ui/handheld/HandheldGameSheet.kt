@@ -140,6 +140,15 @@ fun HandheldGameDetailSheet(
     var autoPauseDisconnect by remember(game.shortcutPath) {
         mutableStateOf("1" == shortcut?.getExtra("autoPauseOnPadDisconnect", "0"))
     }
+    var frameGenEnabled by remember(game.shortcutPath) {
+        mutableStateOf("1" == shortcut?.getExtra("frameGen", "0"))
+    }
+    var frameGenEngine by remember(game.shortcutPath) {
+        mutableStateOf(if (shortcut?.getExtra("frameGenEngine", "lsfg") == "wfg") "wfg" else "lsfg")
+    }
+    var frameGenMultiplier by remember(game.shortcutPath) {
+        mutableIntStateOf((shortcut?.getExtra("frameGenMultiplier", "2")?.toIntOrNull() ?: 2).coerceIn(2, 4))
+    }
 
     // Save history & location state
     var backups by remember(game.shortcutPath) { mutableStateOf<List<File>>(emptyList()) }
@@ -294,9 +303,26 @@ fun HandheldGameDetailSheet(
                 when (activeTab) {
                     GameSheetTab.OVERVIEW -> {
                         val sheetContext = LocalContext.current
-                        val report = remember(game.shortcutPath) {
-                            HandheldSessionReport.load(sheetContext, game.shortcutPath)
+                        val reportHistory = remember(game.shortcutPath) {
+                            HandheldSessionReport.loadHistory(sheetContext, game.shortcutPath)
                         }
+                        val report = reportHistory.firstOrNull()
+                        var bestPreset by remember(game.shortcutPath) {
+                            mutableStateOf(HandheldSessionReport.loadBestPreset(sheetContext, game.shortcutPath))
+                        }
+                        var presetNotice by remember(game.shortcutPath) { mutableStateOf<String?>(null) }
+                        val crashDiagnostic by produceState<HandheldCrashDiagnostics.Diagnostic?>(
+                            initialValue = null,
+                            key1 = game.shortcutPath,
+                            key2 = report?.timestampMs
+                        ) {
+                            value = if (report?.crashed == true) {
+                                withContext(Dispatchers.IO) {
+                                    HandheldCrashDiagnostics.analyzeLatestLog(sheetContext, game.name)
+                                }
+                            } else null
+                        }
+
                         if (report != null && report.crashed && game.hasLastGoodSnapshot) {
                             Row(
                                 modifier = Modifier
@@ -314,6 +340,35 @@ fun HandheldGameDetailSheet(
                                 )
                                 TextButton(onClick = onRestoreSnapshot) {
                                     Text("立即回滚", color = Color(0xFF7CE38B), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        crashDiagnostic?.let { diag ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillColor = Color(0xFF3E2718), fillAlpha = 0.72f)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "智能日志诊断：${diag.title}",
+                                    color = Color(0xFFFFCC80),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = diag.summary,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                diag.suggestions.forEach { hint ->
+                                    Text(
+                                        text = "• $hint",
+                                        color = Color.White.copy(alpha = 0.74f),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                 }
                             }
                         }
@@ -336,12 +391,30 @@ fun HandheldGameDetailSheet(
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (report.crashed) "上次游玩报告（异常退出）" else "上次游玩能效报告",
-                                    color = if (report.crashed) Color(0xFFFFB4AB) else accent,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (report.crashed) "上次游玩报告（异常退出）" else "上次游玩能效报告",
+                                        color = if (report.crashed) Color(0xFFFFB4AB) else accent,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (shortcut != null) {
+                                        TextButton(
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            onClick = {
+                                                HandheldSessionReport.saveBestPreset(sheetContext, shortcut, report)
+                                                bestPreset = HandheldSessionReport.loadBestPreset(sheetContext, game.shortcutPath)
+                                                presetNotice = "已将当前参数保存为「已验证最佳配置」"
+                                            }
+                                        ) {
+                                            Text("存为最佳配置", color = Color(0xFF7CE38B), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -357,7 +430,91 @@ fun HandheldGameDetailSheet(
                                     SheetStatCard("峰值温", tempText, glassOpacity, Modifier.weight(1f))
                                     SheetStatCard("耗电", battText, glassOpacity, Modifier.weight(1f))
                                 }
+
+                                if (reportHistory.size > 1) {
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    Text(
+                                        text = "最近 ${reportHistory.size} 次能效对比",
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    val sdf = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+                                    reportHistory.forEach { item ->
+                                        val fps = if (item.avgFps > 0f) String.format(Locale.US, "%.0f FPS", item.avgFps) else "—"
+                                        val pwr = if (item.avgPowerW > 0f) String.format(Locale.US, "%.1fW", item.avgPowerW) else "—"
+                                        val eff = if (item.fpsPerWatt > 0f) String.format(Locale.US, "%.1f/W", item.fpsPerWatt) else "—"
+                                        val temp = if (item.peakTempC > 0) "${item.peakTempC}°C" else "—"
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (item.timestampMs > 0L) sdf.format(Date(item.timestampMs)) else "近期",
+                                                color = Color.White.copy(alpha = 0.56f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.width(78.dp)
+                                            )
+                                            Text(
+                                                text = "$fps  ·  $pwr  ·  $eff  ·  $temp",
+                                                color = Color.White.copy(alpha = 0.86f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (item.crashed) "异常" else "正常",
+                                                color = if (item.crashed) Color(0xFFFF8A80) else Color(0xFF7CE38B),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+
+                        bestPreset?.let { preset ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillColor = Color(0xFF172822), fillAlpha = 0.72f)
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val effHint = if (preset.fpsPerWatt > 0f) String.format(Locale.US, " · %.1f FPS/W", preset.fpsPerWatt) else ""
+                                Text(
+                                    text = "已验证最佳配置：${preset.label}$effHint",
+                                    color = Color(0xFF7CE38B),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (shortcut != null) {
+                                    TextButton(
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        onClick = {
+                                            HandheldSessionReport.applyBestPreset(shortcut, preset)
+                                            fpsLimit = preset.fpsLimit
+                                            thermalEnabled = preset.thermalScaling
+                                            rendererMode = preset.rendererMode
+                                            frameGenEnabled = preset.frameGenEnabled
+                                            frameGenEngine = preset.frameGenEngine
+                                            frameGenMultiplier = preset.frameGenMultiplier
+                                            presetNotice = "已套用「${preset.label}」"
+                                            onGameSettingsChanged()
+                                        }
+                                    ) {
+                                        Text("一键套用", color = accent, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        presetNotice?.let { msg ->
+                            Text(msg, color = Color(0xFF7CE38B), style = MaterialTheme.typography.labelSmall)
                         }
 
                         Row(
@@ -486,17 +643,41 @@ fun HandheldGameDetailSheet(
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
 
-                            // FPS Limit quick chips
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // Unified FPS Limit + Frame Generation tuning card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = 0.42f)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Icon(Icons.Outlined.Speed, null, tint = accent, modifier = Modifier.size(18.dp))
-                                    Text("游戏独立帧率上限", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text("帧率与插帧联动", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    val targetOut = if (frameGenEnabled) {
+                                        if (fpsLimit > 0) "${fpsLimit} × ${frameGenMultiplier} = ${fpsLimit * frameGenMultiplier} FPS"
+                                        else "不限 × ${frameGenMultiplier}×"
+                                    } else {
+                                        if (fpsLimit > 0) "输出 ${fpsLimit} FPS" else "输出 不限帧"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .glassSurface(HandheldGlass.PillShape, fillAlpha = 0.55f, accentTint = accent)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(targetOut, color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
                                 }
+
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    listOf(0, 30, 40, 45, 60, 90, 120).forEach { limit ->
+                                    listOf(0, 20, 30, 40, 45, 60, 90, 120).forEach { limit ->
                                         val selected = fpsLimit == limit
                                         Box(
                                             modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
@@ -504,6 +685,7 @@ fun HandheldGameDetailSheet(
                                                 .clickable {
                                                     fpsLimit = limit
                                                     shortcut.putExtra("nativeFpsLimit", limit.toString())
+                                                    shortcut.putExtra("nativeFpsLimiterEnabled", if (limit > 0) "1" else "0")
                                                     shortcut.saveData()
                                                     onGameSettingsChanged()
                                                 }
@@ -516,6 +698,75 @@ fun HandheldGameDetailSheet(
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                             )
                                         }
+                                    }
+                                }
+
+                                SheetToggleRow(
+                                    title = "启用帧生成插帧（${if (frameGenEngine == "wfg") "WFG" else "LSFG"}）",
+                                    subtitle = "仅 Vulkan 后端生效；LSFG 需已导入 Lossless.dll",
+                                    checked = frameGenEnabled,
+                                    accent = accent,
+                                    onCheckedChange = { enabled ->
+                                        frameGenEnabled = enabled
+                                        shortcut.putExtra("frameGen", if (enabled) "1" else "0")
+                                        shortcut.saveData()
+                                        onGameSettingsChanged()
+                                    }
+                                )
+
+                                if (frameGenEnabled) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf("lsfg" to "LSFG", "wfg" to "WFG").forEach { (id, label) ->
+                                            val selected = frameGenEngine == id
+                                            Box(
+                                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.48f))
+                                                    .clickable {
+                                                        frameGenEngine = id
+                                                        shortcut.putExtra("frameGenEngine", id)
+                                                        shortcut.saveData()
+                                                        onGameSettingsChanged()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(label, color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        listOf(2, 3, 4).forEach { mult ->
+                                            val selected = frameGenMultiplier == mult
+                                            Box(
+                                                modifier = (if (selected) Modifier.accentGlassSurface(accent, HandheldGlass.PillShape)
+                                                else Modifier.glassSurface(HandheldGlass.PillShape, fillAlpha = 0.48f))
+                                                    .clickable {
+                                                        frameGenMultiplier = mult
+                                                        shortcut.putExtra("frameGenMultiplier", mult.toString())
+                                                        shortcut.saveData()
+                                                        onGameSettingsChanged()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("${mult}×", color = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                            }
+                                        }
+                                    }
+
+                                    if (rendererMode != "vulkan") {
+                                        Text(
+                                            text = "提示：当前渲染后端不是 Vulkan，插帧不会生效。请切换到 Vulkan。",
+                                            color = Color(0xFFFFCC80),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    } else if (fpsLimit in 1..24) {
+                                        Text(
+                                            text = "提示：原始帧率低于 25 FPS 时开启插帧会导致明显残影与操作延迟，建议关闭插帧或提高至 30 FPS。",
+                                            color = Color(0xFFFFCC80),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
                                     }
                                 }
                             }

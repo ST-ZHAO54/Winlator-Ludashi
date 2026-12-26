@@ -1227,13 +1227,67 @@ public class XServerDisplayActivity extends AppCompatActivity {
         handler.removeCallbacks(savePlaytimeRunnable);
     }
 
+    private com.zhao.pocketdeck.ui.handheld.PocketDeckQuickPanel quickPanel;
+
+    private com.zhao.pocketdeck.ui.handheld.PocketDeckQuickPanel getOrCreateQuickPanel() {
+        if (quickPanel == null) {
+            quickPanel = new com.zhao.pocketdeck.ui.handheld.PocketDeckQuickPanel(
+                    this,
+                    new com.zhao.pocketdeck.ui.handheld.PocketDeckQuickPanel.Host() {
+                        @Override
+                        public void onQuickFpsChanged(int limitFps, boolean thermalScaling) {
+                            onFpsLimiterSettingsChanged(limitFps, thermalScaling);
+                            if (shortcut != null) {
+                                shortcut.putExtra("nativeFpsLimit", String.valueOf(limitFps));
+                                shortcut.putExtra("nativeFpsLimiterEnabled", limitFps > 0 ? "1" : "0");
+                                shortcut.putExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, thermalScaling ? "1" : "0");
+                                shortcut.saveData();
+                            } else if (container != null) {
+                                container.putExtra("nativeFpsLimit", String.valueOf(limitFps));
+                                container.putExtra("nativeFpsLimiterEnabled", limitFps > 0 ? "1" : "0");
+                                container.putExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, thermalScaling ? "1" : "0");
+                                container.saveData();
+                            }
+                        }
+
+                        @Override
+                        public int getQuickCurrentFpsLimit() {
+                            return userBaseFpsLimit;
+                        }
+
+                        @Override
+                        public boolean isQuickThermalScalingEnabled() {
+                            return thermalFpsScalingEnabled;
+                        }
+
+                        @Override
+                        public float[] getQuickHudSummary() {
+                            return modernHud != null ? modernHud.getSessionSummary() : null;
+                        }
+
+                        @Override
+                        public void onQuickOpenFullDrawer() {
+                            if (drawerLayout != null) drawerLayout.openDrawer(GravityCompat.START);
+                        }
+
+                        @Override
+                        public void onQuickExitGame() {
+                            exit();
+                        }
+                    }
+            );
+        }
+        return quickPanel;
+    }
+
     @Override
     public void onBackPressed() {
         if (environment != null) {
-            if (!drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                drawerLayout.openDrawer(GravityCompat.START);
-            } else
+            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
                 drawerLayout.closeDrawers();
+            } else {
+                getOrCreateQuickPanel().toggle();
+            }
         }
     }
 
@@ -2885,8 +2939,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         touchpadView.setSensitivity(globalCursorSpeed);
         touchpadView.setMouseEnabled(!isMouseDisabled);
         touchpadView.setFourFingersTapCallback(() -> {
-            if (!drawerLayout.isDrawerOpen(GravityCompat.START))
-                drawerLayout.openDrawer(GravityCompat.START);
+            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.closeDrawers();
+            } else {
+                getOrCreateQuickPanel().toggle();
+            }
         });
 
         touchpadView.setOnCapturedPointerListener(cursorLock ? new View.OnCapturedPointerListener() {
