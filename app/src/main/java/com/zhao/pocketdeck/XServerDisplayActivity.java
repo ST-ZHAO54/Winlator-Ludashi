@@ -2121,7 +2121,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     // ---- Smart thermal FPS scaling (reuses CPUStatus + battery temp + FpsLimiterControl) ----
-    private static final long THERMAL_CHECK_INTERVAL_MS = 5000L;
+    private static final long THERMAL_CHECK_INTERVAL_MS = 10000L;
     private final com.zhao.pocketdeck.core.ThermalFpsGovernor thermalFpsGovernor =
             new com.zhao.pocketdeck.core.ThermalFpsGovernor();
     private boolean thermalFpsScalingEnabled = false;

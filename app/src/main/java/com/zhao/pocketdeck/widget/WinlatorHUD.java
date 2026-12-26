@@ -91,7 +91,7 @@ public class WinlatorHUD extends View {
 
     private static final int TEXT_FLAGS = Paint.ANTI_ALIAS_FLAG
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
-    private static final long STATS_INTERVAL_MS = 1500L;
+    private static final long STATS_INTERVAL_MS = 2500L;
     private static final long BATT_REGISTER_INTERVAL_NS = 5_000_000_000L;
     private static final float DRAG_THRESH = 10f;
 
@@ -482,7 +482,8 @@ public class WinlatorHUD extends View {
     }
 
     private void recordFrameDelta(int count) {
-        if (!userEnabled || (showMask & (SHOW_LOW_1PCT | SHOW_FRAMETIME_GRAPH)) == 0) {
+        if (!userEnabled || getVisibility() != VISIBLE
+                || (showMask & (SHOW_LOW_1PCT | SHOW_FRAMETIME_GRAPH)) == 0) {
             lastFrameEventNs = 0L;
             return;
         }
@@ -513,13 +514,12 @@ public class WinlatorHUD extends View {
 
     private void doStats() {
         try {
-            readStats();
+            if (isShown()) readStats();
         } catch (Exception ignored) {}
 
         if (userEnabled && statsHandler != null) {
             statsHandler.postDelayed(statsRunnable, STATS_INTERVAL_MS);
         }
-        uiHandler.post(this::invalidate);
     }
 
     private void readStats() {
@@ -1521,7 +1521,7 @@ public class WinlatorHUD extends View {
     private void scheduleRedraw() {
         if (!redrawScheduled) {
             redrawScheduled = true;
-            uiHandler.postDelayed(redrawRunnable, 400);
+            uiHandler.postDelayed(redrawRunnable, 1000);
         }
     }
 
