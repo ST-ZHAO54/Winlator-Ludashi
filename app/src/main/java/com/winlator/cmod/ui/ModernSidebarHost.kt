@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.winlator.cmod.R
 import com.winlator.cmod.XServerDisplayActivity
+import com.winlator.cmod.ui.handheld.HandheldGlass
+import com.winlator.cmod.ui.handheld.HandheldVisualConfig
+import com.winlator.cmod.ui.handheld.glassSurface
 import com.winlator.cmod.ui.theme.*
 import com.winlator.cmod.widget.SeekBar as LegacySlider
 
@@ -119,33 +122,63 @@ private val sections = listOf(
 
 @Composable
 private fun Sidebar(state: ModernSidebarController) {
-    Surface(Modifier.fillMaxSize().padding(start = 6.dp, top = 10.dp, end = 10.dp, bottom = 10.dp).pointerInput(Unit) { },
-        shape = WinZShapes.ExtraLarge, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, hairlineColor()), shadowElevation = 8.dp) {
+    val prefs = remember(state.activity) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(state.activity)
+    }
+    val glassOpacity = remember(state.revision) {
+        prefs.getFloat(com.winlator.cmod.ui.handheld.HandheldVisualConfig.PREF_GLASS_OPACITY, 0.56f)
+            .coerceIn(0.35f, 0.85f)
+            .let { (it + 0.18f).coerceAtMost(0.90f) }
+    }
+    val accentPreset = remember(state.revision) {
+        prefs.getString(
+            com.winlator.cmod.ui.handheld.HandheldVisualConfig.PREF_ACCENT,
+            com.winlator.cmod.ui.handheld.HandheldVisualConfig.ACCENT_AUTO
+        ) ?: com.winlator.cmod.ui.handheld.HandheldVisualConfig.ACCENT_AUTO
+    }
+    val accent = remember(accentPreset) {
+        com.winlator.cmod.ui.handheld.HandheldVisualConfig.resolveAccent(accentPreset, Color(0xFF66B2FF))
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 6.dp, top = 10.dp, end = 10.dp, bottom = 10.dp)
+            .pointerInput(Unit) { }
+            .glassSurface(
+                shape = HandheldGlass.CardShape,
+                fillColor = Color(0xFF101521),
+                fillAlpha = glassOpacity,
+                topHighlightAlpha = 0.36f,
+                accentTint = accent
+            )
+    ) {
         Row(Modifier.fillMaxSize()) {
             // Two independent tap buttons are always reachable; on short screens the rail scrolls.
             BoxWithConstraints(Modifier.width(58.dp).fillMaxHeight()) {
             val cellSize = minOf(44.dp, (maxHeight - 45.dp) / 8).coerceAtLeast(36.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Controller-first: keep unified Controller panel right at the top of the rail.
+                RailButton(state.selected == CONTROLLER_PANEL, { state.selected = CONTROLLER_PANEL }, cellSize, accent) {
+                    Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(23.dp))
+                }
                 sections.forEach { section ->
-                    RailButton(state.selected == section.id, { state.select(section.id) }, cellSize) {
+                    RailButton(state.selected == section.id, { state.select(section.id) }, cellSize, accent) {
                         Icon(painterResource(section.icon), stringResource(section.label), Modifier.size(23.dp))
                     }
                 }
-                if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize) {
+                if (com.winlator.cmod.steam.SteamSocial.enabled(state.activity)) RailButton(state.selected == -310, { state.selected = -310 }, cellSize, accent) {
                     Icon(Icons.Outlined.People, stringResource(R.string.steam_friends))
                 }
-                RailButton(state.selected == CONTROLLER_PANEL, { state.selected = CONTROLLER_PANEL }, cellSize) {
-                    Icon(Icons.Outlined.SportsEsports, stringResource(R.string.controller_settings), Modifier.size(23.dp))
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = dividerColor())
-                RailButton(false, state::pause, cellSize) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.14f))
+                RailButton(false, state::pause, cellSize, accent) {
                     Icon(if (state.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, stringResource(if (state.paused) R.string.ui_resume else R.string.ui_pause))
                 }
-                RailButton(false, state::exit, cellSize) { Icon(Icons.Outlined.PowerSettingsNew, stringResource(R.string.ui_exit), tint = MaterialTheme.colorScheme.error) }
+                RailButton(false, state::exit, cellSize, accent) { Icon(Icons.Outlined.PowerSettingsNew, stringResource(R.string.ui_exit), tint = MaterialTheme.colorScheme.error) }
             }
             }
-            VerticalDivider(color = dividerColor())
+            VerticalDivider(color = Color.White.copy(alpha = 0.12f))
             // Compose only the selected panel. Previously all five panels were
             // laid out simultaneously behind transparent graphics layers, even
             // though the legacy sidebar rendered just one visible ViewGroup.
@@ -187,11 +220,25 @@ private fun Sidebar(state: ModernSidebarController) {
 }
 
 @Composable
-private fun RailButton(selected: Boolean, click: () -> Unit, cellSize: androidx.compose.ui.unit.Dp, icon: @Composable () -> Unit) {
-    val fill by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, WinZMotion.standard(150), label = "railSelection")
-    Surface(click, Modifier.size(cellSize), shape = WinZShapes.Medium,
+private fun RailButton(
+    selected: Boolean,
+    click: () -> Unit,
+    cellSize: androidx.compose.ui.unit.Dp,
+    accent: Color,
+    icon: @Composable () -> Unit
+) {
+    val fill by animateColorAsState(
+        if (selected) accent.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.06f),
+        WinZMotion.standard(150),
+        label = "railSelection"
+    )
+    Surface(
+        click,
+        Modifier.size(cellSize),
+        shape = com.winlator.cmod.ui.handheld.HandheldGlass.ActionButtonShape,
         color = fill,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
+        contentColor = if (selected) Color(0xFF0A0D14) else Color.White.copy(alpha = 0.90f)
+    ) {
         Box(contentAlignment = Alignment.Center) { icon() }
     }
 }

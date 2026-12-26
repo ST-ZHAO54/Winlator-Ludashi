@@ -42,32 +42,48 @@ public final class BlurHelper {
     }
 
     public static int getBlurRadius(@NonNull Context context) {
-        int radius = PreferenceManager.getDefaultSharedPreferences(context)
-                .getInt(PREF_BLUR_RADIUS, DEFAULT_BLUR_RADIUS);
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        int handheldLevel = prefs.getInt(com.winlator.cmod.ui.handheld.HandheldVisualConfig.PREF_BLUR_LEVEL, -1);
+        if (handheldLevel == 0) return 10;
+        if (handheldLevel == 2) return MAX_BLUR_RADIUS;
+        if (handheldLevel == 1) return DEFAULT_BLUR_RADIUS;
+        int radius = prefs.getInt(PREF_BLUR_RADIUS, DEFAULT_BLUR_RADIUS);
         return Math.max(MIN_BLUR_RADIUS, Math.min(MAX_BLUR_RADIUS, radius));
     }
 
-    /** Returns the 90% opaque (0xE6 alpha) fallback mask color for the active theme. */
+    private static int getGlassAlpha(@NonNull Context context, int fallbackAlpha) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        if (prefs.contains(com.winlator.cmod.ui.handheld.HandheldVisualConfig.PREF_GLASS_OPACITY)) {
+            float op = prefs.getFloat(com.winlator.cmod.ui.handheld.HandheldVisualConfig.PREF_GLASS_OPACITY, 0.56f);
+            float boosted = Math.max(0.55f, Math.min(0.92f, op + 0.16f));
+            return Math.round(boosted * 255f);
+        }
+        return fallbackAlpha;
+    }
+
+    /** Returns the fallback translucent mask color for the active theme. */
     public static int getFallbackMaskColor(@NonNull Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String theme = prefs.getString(PREF_APP_THEME, THEME_FROSTED_DARK);
+        int alpha = getGlassAlpha(context, 230);
         if (THEME_CYBER_NEON.equals(theme)) {
-            return Color.argb(230, 0x16, 0x11, 0x24); // #E6161124
+            return Color.argb(alpha, 0x14, 0x11, 0x22);
         } else if (THEME_AURORA_LIGHT.equals(theme)) {
-            return Color.argb(230, 0xF4, 0xF7, 0xFA); // #E6F4F7FA
+            return Color.argb(230, 0xF4, 0xF7, 0xFA);
         }
-        return Color.argb(230, 0x12, 0x14, 0x18); // #E6121418
+        return Color.argb(alpha, 0x11, 0x16, 0x22);
     }
 
     public static int getGlassBackgroundColor(@NonNull Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String theme = prefs.getString(PREF_APP_THEME, THEME_FROSTED_DARK);
+        int alpha = getGlassAlpha(context, 0xB3);
         if (THEME_CYBER_NEON.equals(theme)) {
-            return Color.argb(0xB3, 0x16, 0x11, 0x24); // #B3161124
+            return Color.argb(alpha, 0x14, 0x11, 0x22);
         } else if (THEME_AURORA_LIGHT.equals(theme)) {
-            return Color.argb(0xB3, 0xF4, 0xF7, 0xFA); // #B3F4F7FA
+            return Color.argb(0xB3, 0xF4, 0xF7, 0xFA);
         }
-        return Color.argb(0xB3, 0x12, 0x14, 0x18); // #B3121418
+        return Color.argb(alpha, 0x11, 0x16, 0x22);
     }
 
     private static int dpToPx(@NonNull Context context, int dp) {
@@ -99,9 +115,9 @@ public final class BlurHelper {
         if (contentView != null) {
             clearChildSolidBackgrounds(contentView);
             GradientDrawable glass = new GradientDrawable();
-            glass.setCornerRadius(dpToPx(context, 16));
+            glass.setCornerRadius(dpToPx(context, 26));
             glass.setColor(blurActive ? getGlassBackgroundColor(context) : getFallbackMaskColor(context));
-            glass.setStroke(dpToPx(context, 1), Color.parseColor("#33FFFFFF"));
+            glass.setStroke(dpToPx(context, 1), Color.parseColor("#4DFFFFFF"));
             contentView.setBackground(glass);
         }
     }
