@@ -220,6 +220,18 @@ public class WinlatorHUD extends View {
     private volatile float avgMw = -1f;
     private int snapTmp = -1, snapPct = -1, snapRam = -1;
     private volatile boolean snapCharging = false;
+    private double sessionFpsSum = 0.0;
+    private int sessionFpsSamples = 0;
+    private double sessionMwSum = 0.0;
+    private int sessionMwSamples = 0;
+    private int sessionPeakTempC = -1;
+
+    /** Returns {avgFps, avgPowerW, peakBattTempC} accumulated during the session (-1 when unavailable). */
+    public float[] getSessionSummary() {
+        float avgFps = sessionFpsSamples > 0 ? (float) (sessionFpsSum / sessionFpsSamples) : -1f;
+        float avgPowerW = sessionMwSamples > 0 ? (float) ((sessionMwSum / sessionMwSamples) / 1000.0) : -1f;
+        return new float[] { avgFps, avgPowerW, sessionPeakTempC };
+    }
 
     private volatile String rendererLabel = "Vulkan";
     private boolean isNative = false;
@@ -704,6 +716,7 @@ public class WinlatorHUD extends View {
 
             int rawTemp = batt.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
             int tempC = rawTemp > 0 ? Math.round(rawTemp / 10f) : -1;
+            if (tempC > sessionPeakTempC) sessionPeakTempC = tempC;
             if (tempC != snapTmp) {
                 snapTmp = tempC;
                 strTmp = tempC > 0 ? tempC + "°C" : "N/A";
@@ -750,6 +763,14 @@ public class WinlatorHUD extends View {
                 strPwr = mw > 0
                         ? String.format(Locale.US, "%.1fW", mw / 1000f) : "N/A";
                 wDynPwr = pMeasure.measureText(strPwr);
+            }
+            if (!charging && mw > 100) {
+                sessionMwSum += mw;
+                sessionMwSamples++;
+            }
+            if (snapFps > 1f) {
+                sessionFpsSum += snapFps;
+                sessionFpsSamples++;
             }
         } catch (Exception e) {
             battFailed = true;

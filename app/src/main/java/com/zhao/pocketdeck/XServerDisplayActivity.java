@@ -215,6 +215,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private int taskAffinityMaskWoW64 = 0;
     private String wineCpuTopologyValue = "";
     private volatile int lastGuestExitStatus = 0;
+    private long sessionStartTimeMs = 0L;
+    private int sessionStartBatteryPct = -1;
     private boolean immediatePresentRequested = false;
     private float capturedMouseRemX = 0f;
     private float capturedMouseRemY = 0f;
@@ -502,6 +504,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         incrementPlayCount();
+        sessionStartTimeMs = System.currentTimeMillis();
+        sessionStartBatteryPct = readCurrentBatteryPercent();
 
         Log.d("XServerDisplayActivity", "Final Container ID: " + containerId);
 
@@ -1131,10 +1135,39 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (shortcut != null && lastGuestExitStatus == 0) {
                 com.zhao.pocketdeck.container.ShortcutPresetManager.saveLastGoodSnapshot(shortcut);
             }
+            if (shortcut != null && sessionStartTimeMs > 0L) {
+                long durationMs = Math.max(0L, System.currentTimeMillis() - sessionStartTimeMs);
+                int endBatt = readCurrentBatteryPercent();
+                int battUsed = (sessionStartBatteryPct >= 0 && endBatt >= 0 && sessionStartBatteryPct >= endBatt)
+                        ? (sessionStartBatteryPct - endBatt) : -1;
+                float[] hudSummary = modernHud != null ? modernHud.getSessionSummary() : new float[] { -1f, -1f, -1f };
+                com.zhao.pocketdeck.ui.handheld.HandheldSessionReport.save(
+                        this,
+                        shortcut.file.getPath(),
+                        durationMs,
+                        lastGuestExitStatus,
+                        hudSummary[0],
+                        hudSummary[1],
+                        Math.round(hudSummary[2]),
+                        battUsed
+                );
+            }
 
             preloaderDialog.closeOnUiThread();
             runOnUiThread(this::finishGameActivity);
         });
+    }
+
+    private int readCurrentBatteryPercent() {
+        try {
+            android.content.Intent batt = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (batt != null) {
+                int level = batt.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = Math.max(1, batt.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100));
+                if (level >= 0) return Math.min(100, Math.max(0, Math.round(level * 100f / scale)));
+            }
+        } catch (Exception ignored) {}
+        return -1;
     }
 
     private void finishGameActivity() {

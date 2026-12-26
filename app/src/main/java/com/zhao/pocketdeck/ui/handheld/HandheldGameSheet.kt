@@ -293,6 +293,31 @@ fun HandheldGameDetailSheet(
             ) {
                 when (activeTab) {
                     GameSheetTab.OVERVIEW -> {
+                        val sheetContext = LocalContext.current
+                        val report = remember(game.shortcutPath) {
+                            HandheldSessionReport.load(sheetContext, game.shortcutPath)
+                        }
+                        if (report != null && report.crashed && game.hasLastGoodSnapshot) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillColor = Color(0xFF4A1E24), fillAlpha = 0.72f)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "检测到上次异常退出（code ${report.exitStatus}），建议一键回滚上次成功配置。",
+                                    color = Color(0xFFFFB4AB),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onRestoreSnapshot) {
+                                    Text("立即回滚", color = Color(0xFF7CE38B), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -301,6 +326,38 @@ fun HandheldGameDetailSheet(
                             SheetStatCard("渲染后端", game.rendererLabel, glassOpacity, Modifier.weight(1f))
                             SheetStatCard("限帧设定", if (fpsLimit > 0) "$fpsLimit FPS" else "不限帧", glassOpacity, Modifier.weight(1f))
                             SheetStatCard("配置快照", if (game.hasLastGoodSnapshot) "可回滚" else "暂无", glassOpacity, Modifier.weight(1f))
+                        }
+
+                        if (report != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassSurface(HandheldGlass.ActionButtonShape, fillAlpha = (glassOpacity * 0.65f).coerceAtLeast(0.32f))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (report.crashed) "上次游玩报告（异常退出）" else "上次游玩能效报告",
+                                    color = if (report.crashed) Color(0xFFFFB4AB) else accent,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val fpsText = if (report.avgFps > 0f) String.format(Locale.US, "%.0f FPS", report.avgFps) else "—"
+                                    val pwrText = if (report.avgPowerW > 0f) String.format(Locale.US, "%.1f W", report.avgPowerW) else "—"
+                                    val effText = if (report.fpsPerWatt > 0f) String.format(Locale.US, "%.1f", report.fpsPerWatt) else "—"
+                                    val tempText = if (report.peakTempC > 0) "${report.peakTempC}°C" else "—"
+                                    val battText = if (report.batteryUsedPct >= 0) "-${report.batteryUsedPct}%" else "—"
+                                    SheetStatCard("均帧", fpsText, glassOpacity, Modifier.weight(1f))
+                                    SheetStatCard("均功", pwrText, glassOpacity, Modifier.weight(1f))
+                                    SheetStatCard("FPS/W", effText, glassOpacity, Modifier.weight(1f))
+                                    SheetStatCard("峰值温", tempText, glassOpacity, Modifier.weight(1f))
+                                    SheetStatCard("耗电", battText, glassOpacity, Modifier.weight(1f))
+                                }
+                            }
                         }
 
                         Row(

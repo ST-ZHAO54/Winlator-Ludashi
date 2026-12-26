@@ -1110,18 +1110,42 @@ class HandheldHomeActivity : AppCompatActivity() {
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
-                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
-                        selectedGame()?.let(::launchGame)
-                        return true
+                    if (!isRepeat && currentPage == HandheldPage.LIBRARY) {
+                        if (currentOverlay == HandheldOverlay.NONE) {
+                            selectedGame()?.let(::launchGame)
+                            return true
+                        } else if (currentOverlay == HandheldOverlay.GAME_ACTIONS) {
+                            overlayState.value = HandheldOverlay.NONE
+                            selectedGame()?.let(::launchGame)
+                            return true
+                        }
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY) {
+                    if (!isRepeat && currentPage == HandheldPage.LIBRARY &&
+                        (currentOverlay == HandheldOverlay.NONE || currentOverlay == HandheldOverlay.GAME_ACTIONS)) {
                         selectedGame()?.let(::toggleFavorite)
                         return true
                     }
                 }
                 KeyEvent.KEYCODE_BUTTON_Y -> {
+                    if (!isRepeat && currentPage == HandheldPage.LIBRARY) {
+                        if (currentOverlay == HandheldOverlay.NONE && selectedGame() != null) {
+                            overlayState.value = HandheldOverlay.GAME_ACTIONS
+                            return true
+                        } else if (currentOverlay == HandheldOverlay.GAME_ACTIONS) {
+                            selectedGame()?.let { entry ->
+                                shortcutsByPath[entry.shortcutPath]?.let { shortcut ->
+                                    ShortcutSettingsComposeDialog.showFromActivity(this, shortcut) {
+                                        loadGames()
+                                    }
+                                }
+                            }
+                            return true
+                        }
+                    }
+                }
+                KeyEvent.KEYCODE_BUTTON_START -> {
                     if (!isRepeat && currentOverlay == HandheldOverlay.NONE && currentPage == HandheldPage.LIBRARY && selectedGame() != null) {
                         overlayState.value = HandheldOverlay.GAME_ACTIONS
                         return true
