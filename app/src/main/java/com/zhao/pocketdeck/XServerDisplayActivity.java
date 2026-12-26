@@ -1342,7 +1342,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             VulkanRendererControls vk = quickVk();
                             if (vk == null) return;
                             if (enabled && !"wfg".equals(vk.getFrameGenerationEngine())
-                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.Status.READY) {
+                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.STATUS_OK) {
                                 AppUtils.showToast(XServerDisplayActivity.this, "LSFG 需要先导入有效的 Lossless.dll");
                                 return;
                             }
@@ -1369,7 +1369,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             if (next.equals(vk.getFrameGenerationEngine())) return;
                             boolean wasEnabled = vk.isFrameGenerationRequested() || vk.isFrameGenerationEnabled();
                             if (wasEnabled && "lsfg".equals(next)
-                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.Status.READY) {
+                                    && LosslessScaling.getStatus(XServerDisplayActivity.this, true) != LosslessScaling.STATUS_OK) {
                                 AppUtils.showToast(XServerDisplayActivity.this, "LSFG 需要先导入有效的 Lossless.dll");
                                 return;
                             }
