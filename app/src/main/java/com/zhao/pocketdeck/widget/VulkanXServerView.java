@@ -872,6 +872,15 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
         return fpsLimit;
     }
     public void setFpsLimit(int limit) { this.fpsLimit = Math.max(0, Math.min(1000, limit)); }
+    public void applyRefreshRateHint(float targetHz) {
+        if (targetHz <= 0f) return;
+        try {
+            if (getHolder() != null) {
+                com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySurfaceFrameRate(
+                        getHolder().getSurface(), targetHz);
+            }
+        } catch (Throwable ignored) {}
+    }
     public void setPipMode(boolean pip) { inPipMode = pip; }
     public int getSurfaceWidth() { return surfaceWidth; }
     public int getSurfaceHeight() { return surfaceHeight; }

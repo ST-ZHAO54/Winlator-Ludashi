@@ -2164,6 +2164,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (xServerView != null) {
             xServerView.setFpsLimit(effectiveLimit);
         }
+        boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
+        float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, effectiveLimit, highRefresh);
+        com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
+        refreshRate = targetHz;
+        if (xServerView instanceof VulkanXServerView) {
+            ((VulkanXServerView) xServerView).applyRefreshRateHint(targetHz);
+        }
+        boolean eco = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isEcoMode(userBaseFpsLimit, thermalFpsScalingEnabled);
+        com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySustainedPerformanceMode(this, eco);
     }
 
     private int readBatteryTempC() {
@@ -2697,12 +2706,55 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 envVars.put("WINE_CPU_TOPOLOGY", wineCpuTopologyValue);
             }
 
-            if (!envVars.has("WINEESYNC")) {
-                envVars.put("WINEESYNC", "1");
-            }
+            com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWineSyncNegotiation(envVars);
+
+            int activeFpsLimit = 0;
+            boolean activeThermal = false;
+            boolean activeFg = false;
+            try {
+                String fpsRaw = shortcut != null
+                        ? shortcut.getExtra("nativeFpsLimit", container.getExtra("nativeFpsLimit", "0"))
+                        : container.getExtra("nativeFpsLimit", "0");
+                activeFpsLimit = fpsRaw != null ? Integer.parseInt(fpsRaw) : 0;
+            } catch (Throwable ignored) {}
+            String thermalRaw = shortcut != null
+                    ? shortcut.getExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING,
+                            container.getExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, "0"))
+                    : container.getExtra(com.zhao.pocketdeck.ui.FpsLimiterControl.EXTRA_THERMAL_SCALING, "0");
+            activeThermal = "1".equals(thermalRaw);
+            String fgRaw = shortcut != null
+                    ? shortcut.getExtra("frameGen", container.getExtra("frameGen", "0"))
+                    : container.getExtra("frameGen", "0");
+            activeFg = "1".equals(fgRaw);
+
+            boolean ecoMode = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isEcoMode(activeFpsLimit, activeThermal);
+            boolean balancedMode = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.isBalancedMode(activeFpsLimit, activeThermal);
+
             if (!envVars.has("WINE_FAST_YIELD")) {
-                envVars.put("WINE_FAST_YIELD", "1");
+                envVars.put("WINE_FAST_YIELD", (ecoMode || balancedMode) ? "0" : "1");
             }
+            if (activeFpsLimit > 0 && !activeFg && !envVars.has("DXVK_FRAME_RATE")) {
+                envVars.put("DXVK_FRAME_RATE", String.valueOf(activeFpsLimit));
+            }
+
+            if (ecoMode) {
+                taskAffinityMask = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.computeEcoAffinityMask(taskAffinityMask);
+                taskAffinityMaskWoW64 = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.computeEcoAffinityMask(taskAffinityMaskWoW64);
+            }
+            final boolean applyEcoSustained = ecoMode;
+            final int initTargetFps = activeFpsLimit;
+            runOnUiThread(() -> {
+                com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applySustainedPerformanceMode(this, applyEcoSustained);
+                if (initTargetFps > 0) {
+                    boolean highRefresh = preferences != null && preferences.getBoolean("high_refresh_rate_mode", false);
+                    float targetHz = com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.pickOptimalRefreshRate(this, initTargetFps, highRefresh);
+                    com.zhao.pocketdeck.core.PocketDeckPowerOptimizer.applyWindowRefreshRate(this, targetHz);
+                    refreshRate = targetHz;
+                    if (xServerView instanceof VulkanXServerView) {
+                        ((VulkanXServerView) xServerView).applyRefreshRateHint(targetHz);
+                    }
+                }
+            });
 
             ArrayList<String> bindingPaths = new ArrayList<>();
             for (String[] drive : container.drivesIterator()) {
