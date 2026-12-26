@@ -138,7 +138,7 @@ data class HandheldGameEntry(
     val wineVersion: String,
     val hasLastGoodSnapshot: Boolean
 ) {
-    val backdropPath: String? get() = bannerPath ?: coverPath ?: iconPath
+    val backdropPath: String? get() = coverPath ?: bannerPath ?: iconPath
     val cardArtPath: String? get() = coverPath ?: bannerPath ?: iconPath
 }
 
@@ -730,8 +730,8 @@ private fun LibraryPageBody(
                                 item(key = "__add_game_tile__") {
                                     Box(
                                         modifier = Modifier
-                                            .width(106.dp)
-                                            .height(64.dp)
+                                            .width(68.dp)
+                                            .height(96.dp)
                                             .glassSurface(
                                                 shape = HandheldGlass.InnerCardShape,
                                                 fillAlpha = 0.28f,
@@ -851,7 +851,7 @@ private fun HeroMiniThumbnail(
     accent: Color,
     onClick: () -> Unit
 ) {
-    val thumbPath = game.bannerPath ?: game.coverPath ?: game.iconPath
+    val thumbPath = game.cardArtPath
     val bmp by produceState<Bitmap?>(
         initialValue = thumbPath?.let { LibraryImageCache.peek(LibraryImageCache.thumbnailKeyFor(it)) } ?: game.fallbackIcon,
         key1 = thumbPath

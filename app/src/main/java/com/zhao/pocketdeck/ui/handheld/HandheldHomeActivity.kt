@@ -852,6 +852,8 @@ class HandheldHomeActivity : AppCompatActivity() {
                 FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
                 }
+                val staleBanner = File(Environment.getExternalStorageDirectory(), "Winlator/banners/$baseName.png")
+                if (staleBanner.isFile) staleBanner.delete()
                 LibraryImageCache.notifyArtworkChanged()
                 mainHandler.post {
                     Toast.makeText(this, "已更新封面", Toast.LENGTH_SHORT).show()
