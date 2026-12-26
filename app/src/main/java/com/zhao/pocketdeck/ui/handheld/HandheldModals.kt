@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -93,8 +95,9 @@ fun HandheldCreateContainerModal(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 380.dp, max = 560.dp)
-                .fillMaxWidth(0.86f)
+                .widthIn(min = 380.dp, max = 660.dp)
+                .fillMaxWidth(0.88f)
+                .fillMaxHeight(0.92f)
                 .glassSurface(
                     shape = HandheldGlass.PanelShape,
                     fillColor = Color(0xFF101521),
@@ -107,32 +110,32 @@ fun HandheldCreateContainerModal(
                     indication = null,
                     onClick = {}
                 )
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    modifier = Modifier.size(36.dp).accentGlassSurface(accent, CircleShape),
+                    modifier = Modifier.size(32.dp).accentGlassSurface(accent, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Dns, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(19.dp))
+                    Icon(Icons.Outlined.Dns, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(17.dp))
                 }
                 Text(
                     text = modalTitle,
                     color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
                 if (!creating) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(30.dp)
                             .glassSurface(CircleShape, fillAlpha = 0.50f)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Close, "关闭", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Close, "关闭", tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -142,8 +145,9 @@ fun HandheldCreateContainerModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
                     value = name,
@@ -396,8 +400,9 @@ fun HandheldAddGameModal(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 380.dp, max = 560.dp)
-                .fillMaxWidth(0.86f)
+                .widthIn(min = 380.dp, max = 680.dp)
+                .fillMaxWidth(0.90f)
+                .fillMaxHeight(0.92f)
                 .glassSurface(
                     shape = HandheldGlass.PanelShape,
                     fillColor = Color(0xFF101521),
@@ -410,31 +415,31 @@ fun HandheldAddGameModal(
                     indication = null,
                     onClick = {}
                 )
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    modifier = Modifier.size(36.dp).accentGlassSurface(accent, CircleShape),
+                    modifier = Modifier.size(32.dp).accentGlassSurface(accent, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Add, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.Add, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(18.dp))
                 }
                 Text(
                     text = "添加游戏",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(30.dp)
                         .glassSurface(CircleShape, fillAlpha = 0.50f)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Close, "关闭", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Close, "关闭", tint = Color.White, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -444,14 +449,16 @@ fun HandheldAddGameModal(
                 Text(
                     text = "请先在「容器」页面创建一个运行容器，再添加游戏。",
                     color = Color.White.copy(alpha = 0.80f),
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val selectedContainerName = containers.firstOrNull { it.id == selectedContainerId }?.name
                         ?: containers.first().name
