@@ -102,7 +102,7 @@ fun HandheldContainersPage(
     onLaunchDesktop: (HandheldContainerEntry) -> Unit,
     onDuplicate: (HandheldContainerEntry) -> Unit,
     onDelete: (HandheldContainerEntry) -> Unit,
-    onOpenClassicContainers: () -> Unit
+    onOpenCreateContainer: () -> Unit
 ) {
     var pendingDelete by remember { mutableStateOf<HandheldContainerEntry?>(null) }
 
@@ -129,12 +129,12 @@ fun HandheldContainersPage(
                 )
             }
             GlassActionChip(
-                text = "新建 / 高级管理",
+                text = "新建容器",
                 icon = Icons.Outlined.Add,
                 accent = accent,
                 primary = true,
                 glassOpacity = glassOpacity,
-                onClick = onOpenClassicContainers
+                onClick = onOpenCreateContainer
             )
         }
 
@@ -154,12 +154,12 @@ fun HandheldContainersPage(
                     Icon(Icons.Outlined.Dns, null, tint = accent, modifier = Modifier.size(40.dp))
                     Text("还没有任何容器", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     GlassActionChip(
-                        text = "前往创建容器",
+                        text = "创建第一个容器",
                         icon = Icons.Outlined.Add,
                         accent = accent,
                         primary = true,
                         glassOpacity = glassOpacity,
-                        onClick = onOpenClassicContainers
+                        onClick = onOpenCreateContainer
                     )
                 }
             }
@@ -544,15 +544,35 @@ fun HandheldSettingsPage(
         }
 
         item {
-            GlassSectionCard("更多工具与高级设置", Icons.Outlined.Settings, accent, visualConfig.glassOpacity) {
+            var showAdvanced by remember { mutableStateOf(false) }
+            GlassSectionCard("工具与扩展", Icons.Outlined.Settings, accent, visualConfig.glassOpacity) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ToolTileButton("Steam", Icons.Outlined.SportsEsports, visualConfig.glassOpacity, Modifier.weight(1f), onOpenSteam)
                     ToolTileButton("文件管理", Icons.Outlined.FolderOpen, visualConfig.glassOpacity, Modifier.weight(1f), onOpenFileManager)
-                    ToolTileButton("经典游戏库", Icons.Outlined.Apps, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicLibrary)
-                    ToolTileButton("底层设置", Icons.Outlined.Settings, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicSettings)
+                    ToolTileButton(
+                        if (showAdvanced) "收起高级项" else "高级兼容工具",
+                        Icons.Outlined.Tune,
+                        visualConfig.glassOpacity,
+                        Modifier.weight(1f)
+                    ) { showAdvanced = !showAdvanced }
+                }
+                if (showAdvanced) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    Text(
+                        text = "仅用于驱动下载、旧式环境变量与底层兼容调试",
+                        color = Color.White.copy(alpha = 0.58f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ToolTileButton("组件与驱动设置", Icons.Outlined.Settings, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicSettings)
+                        ToolTileButton("旧版游戏管理", Icons.Outlined.Apps, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicLibrary)
+                    }
                 }
             }
         }

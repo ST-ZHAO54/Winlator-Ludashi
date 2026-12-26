@@ -103,7 +103,7 @@ enum class HandheldFilter {
 }
 
 enum class HandheldOverlay {
-    NONE, GAME_ACTIONS, CONFIRM_ROLLBACK
+    NONE, GAME_ACTIONS, CONFIRM_ROLLBACK, CREATE_CONTAINER
 }
 
 @Immutable
@@ -146,8 +146,11 @@ data class HandheldActions(
     val onGameSettingsChanged: () -> Unit,
     // Containers page
     val onLaunchContainerDesktop: (HandheldContainerEntry) -> Unit,
+    val onCreateContainer: (HandheldCreateContainerRequest) -> Unit,
     val onDuplicateContainer: (HandheldContainerEntry) -> Unit,
     val onDeleteContainer: (HandheldContainerEntry) -> Unit,
+    // Runtime setup
+    val onStartRuntimeInstall: () -> Unit,
     // Controls page
     val onTestRumble: (HandheldPadEntry) -> Unit,
     val onControlsConfigChanged: (HandheldControlsConfig) -> Unit,
@@ -174,6 +177,11 @@ fun HandheldHomeScreen(
     selectedIndex: Int,
     selectedShortcut: Shortcut?,
     containers: List<HandheldContainerEntry>,
+    creatingContainer: Boolean,
+    runtimeNeedsInstall: Boolean,
+    runtimeInstalling: Boolean,
+    runtimeProgress: Int,
+    runtimeError: String?,
     pads: List<HandheldPadEntry>,
     controlsConfig: HandheldControlsConfig,
     visualConfig: HandheldVisualConfig,
@@ -232,8 +240,7 @@ fun HandheldHomeScreen(
                 status = status,
                 accent = smoothAccent,
                 glassAlpha = glassAlpha,
-                onSelectPage = actions.onSelectPage,
-                onOpenClassic = actions.onOpenClassicLibrary
+                onSelectPage = actions.onSelectPage
             )
 
             Spacer(Modifier.height(12.dp))
@@ -269,7 +276,7 @@ fun HandheldHomeScreen(
                                 onLaunchDesktop = actions.onLaunchContainerDesktop,
                                 onDuplicate = actions.onDuplicateContainer,
                                 onDelete = actions.onDeleteContainer,
-                                onOpenClassicContainers = actions.onOpenClassicContainers
+                                onOpenCreateContainer = { actions.onOpenOverlay(HandheldOverlay.CREATE_CONTAINER) }
                             )
                         }
                         HandheldPage.CONTROLS -> {
@@ -366,6 +373,32 @@ fun HandheldHomeScreen(
                         Text(stringResource(R.string.cancel), color = Color.White.copy(alpha = 0.72f))
                     }
                 }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = overlay == HandheldOverlay.CREATE_CONTAINER,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160))
+        ) {
+            HandheldCreateContainerModal(
+                defaultName = "PocketDeck-${containers.size + 1}",
+                creating = creatingContainer,
+                accent = smoothAccent,
+                glassOpacity = glassAlpha,
+                onDismiss = actions.onDismissOverlay,
+                onCreate = actions.onCreateContainer
+            )
+        }
+
+        if (runtimeNeedsInstall || runtimeInstalling) {
+            HandheldRuntimeSetupOverlay(
+                installing = runtimeInstalling,
+                progress = runtimeProgress,
+                errorText = runtimeError,
+                accent = smoothAccent,
+                glassOpacity = glassAlpha,
+                onStartInstall = actions.onStartRuntimeInstall
             )
         }
     }
@@ -540,8 +573,7 @@ private fun HandheldTopBar(
     status: HandheldStatus,
     accent: Color,
     glassAlpha: Float,
-    onSelectPage: (HandheldPage) -> Unit,
-    onOpenClassic: () -> Unit
+    onSelectPage: (HandheldPage) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -620,8 +652,6 @@ private fun HandheldTopBar(
                 Text(status.clockText, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
         }
-
-        GlassIconButton(Icons.Outlined.Tune, stringResource(R.string.handheld_classic_mode), glassAlpha, onOpenClassic)
     }
 }
 

@@ -34,17 +34,26 @@ import com.zhao.pocketdeck.MainActivity
 import com.zhao.pocketdeck.R
 import com.zhao.pocketdeck.XServerDisplayActivity
 import com.zhao.pocketdeck.XrActivity
+import com.zhao.pocketdeck.box64.Box64Preset
 import com.zhao.pocketdeck.container.Container
 import com.zhao.pocketdeck.container.ContainerManager
 import com.zhao.pocketdeck.container.Shortcut
 import com.zhao.pocketdeck.container.ShortcutPresetManager
+import com.zhao.pocketdeck.contents.ContentsManager
+import com.zhao.pocketdeck.core.DefaultVersion
 import com.zhao.pocketdeck.core.FileUtils
 import com.zhao.pocketdeck.core.GameSaveManager
+import com.zhao.pocketdeck.core.OpenGLDriverDefaults
+import com.zhao.pocketdeck.core.WineInfo
+import com.zhao.pocketdeck.fexcore.FEXCorePreset
 import com.zhao.pocketdeck.inputcontrols.ExternalController
 import com.zhao.pocketdeck.stores.StoreInstalls
 import com.zhao.pocketdeck.ui.UiStrings
 import com.zhao.pocketdeck.ui.library.GameStatsLoader
 import com.zhao.pocketdeck.ui.toast.ForegroundActivityTracker
+import com.zhao.pocketdeck.xenvironment.ImageFs
+import com.zhao.pocketdeck.xenvironment.ImageFsInstaller
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,6 +83,11 @@ class HandheldHomeActivity : AppCompatActivity() {
     private val loadingState = mutableStateOf(true)
     private val allGamesState = mutableStateOf<List<HandheldGameEntry>>(emptyList())
     private val containersState = mutableStateOf<List<HandheldContainerEntry>>(emptyList())
+    private val creatingContainerState = mutableStateOf(false)
+    private val runtimeNeedsInstallState = mutableStateOf(false)
+    private val runtimeInstallingState = mutableStateOf(false)
+    private val runtimeProgressState = mutableIntStateOf(0)
+    private val runtimeErrorState = mutableStateOf<String?>(null)
     private val padsState = mutableStateOf<List<HandheldPadEntry>>(emptyList())
     private val controlsConfigState = mutableStateOf(HandheldControlsConfig())
     private val visualConfigState = mutableStateOf(HandheldVisualConfig())
@@ -125,8 +139,10 @@ class HandheldHomeActivity : AppCompatActivity() {
             onRestoreSnapshot = { entry -> restoreLastGoodConfig(entry) },
             onGameSettingsChanged = { loadGames() },
             onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
+            onCreateContainer = { req -> createContainer(req) },
             onDuplicateContainer = { entry -> duplicateContainer(entry) },
             onDeleteContainer = { entry -> deleteContainer(entry) },
+            onStartRuntimeInstall = { startRuntimeInstall() },
             onTestRumble = { pad -> testPadRumble(pad) },
             onControlsConfigChanged = { cfg -> saveControlsConfig(cfg) },
             onVisualConfigChanged = { cfg -> saveVisualConfig(cfg) },
@@ -162,6 +178,11 @@ class HandheldHomeActivity : AppCompatActivity() {
                     selectedIndex = safeIdx,
                     selectedShortcut = selectedShortcut,
                     containers = containersState.value,
+                    creatingContainer = creatingContainerState.value,
+                    runtimeNeedsInstall = runtimeNeedsInstallState.value,
+                    runtimeInstalling = runtimeInstallingState.value,
+                    runtimeProgress = runtimeProgressState.intValue,
+                    runtimeError = runtimeErrorState.value,
                     pads = padsState.value,
                     controlsConfig = controlsConfigState.value,
                     visualConfig = visualConfigState.value,
@@ -174,6 +195,7 @@ class HandheldHomeActivity : AppCompatActivity() {
             }
         }
 
+        checkRuntimeReady()
         refreshStatusAndPads()
         loadGames()
         loadContainers()
@@ -372,6 +394,76 @@ class HandheldHomeActivity : AppCompatActivity() {
                 containersState.value = entries
                 controlsConfigState.value = ctrlCfg
             }
+        }
+    }
+
+    private fun checkRuntimeReady() {
+        val imageFs = ImageFs.find(this)
+        runtimeNeedsInstallState.value = !imageFs.isValid || imageFs.version < ImageFsInstaller.LATEST_VERSION
+    }
+
+    private fun startRuntimeInstall() {
+        if (runtimeInstallingState.value) return
+        runtimeInstallingState.value = true
+        runtimeErrorState.value = null
+        runtimeProgressState.intValue = 0
+        ImageFsInstaller.installFromAssetsSilently(this, object : ImageFsInstaller.InstallationProgressListener {
+            override fun onProgress(progress: Int) {
+                runtimeProgressState.intValue = progress
+            }
+            override fun onFinished(success: Boolean) {
+                runtimeInstallingState.value = false
+                if (success) {
+                    runtimeNeedsInstallState.value = false
+                    Toast.makeText(this@HandheldHomeActivity, "运行环境已就绪", Toast.LENGTH_SHORT).show()
+                    loadContainers()
+                    loadGames()
+                } else {
+                    runtimeErrorState.value = "初始化失败，请检查存储空间后重试"
+                }
+            }
+        })
+    }
+
+    private fun createContainer(req: HandheldCreateContainerRequest) {
+        if (creatingContainerState.value) return
+        creatingContainerState.value = true
+        try {
+            val data = JSONObject().apply {
+                put("name", req.name)
+                put("screenSize", req.screenSize)
+                put("envVars", Container.DEFAULT_ENV_VARS)
+                put("graphicsDriver", req.graphicsDriver)
+                put("graphicsDriverConfig", Container.DEFAULT_GRAPHICSDRIVERCONFIG)
+                put("dxwrapper", req.dxWrapper)
+                put("dxwrapperConfig", Container.DEFAULT_DXWRAPPERCONFIG)
+                put("audioDriver", req.audioDriver)
+                put("wincomponents", Container.DEFAULT_WINCOMPONENTS)
+                put("drives", Container.DEFAULT_DRIVES)
+                put("emulator", req.emulator)
+                put("box64Version", DefaultVersion.BOX64)
+                put("box64Preset", Box64Preset.COMPATIBILITY)
+                put("fexcoreVersion", DefaultVersion.FEXCORE)
+                put("fexcorePreset", FEXCorePreset.INTERMEDIATE)
+                put("wineVersion", WineInfo.MAIN_WINE_VERSION.identifier())
+            }
+            OpenGLDriverDefaults.initialize(this, data)
+            data.put("graphicsDriver", req.graphicsDriver)
+            val contentsManager = ContentsManager(this)
+            contentsManager.syncContents()
+            ContainerManager(applicationContext).createContainerAsync(data, contentsManager) { created ->
+                creatingContainerState.value = false
+                if (created != null) {
+                    overlayState.value = HandheldOverlay.NONE
+                    Toast.makeText(this, "已创建容器 ${req.name}", Toast.LENGTH_SHORT).show()
+                    loadContainers()
+                } else {
+                    Toast.makeText(this, "创建容器失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        } catch (e: Exception) {
+            creatingContainerState.value = false
+            Toast.makeText(this, "创建容器失败: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
