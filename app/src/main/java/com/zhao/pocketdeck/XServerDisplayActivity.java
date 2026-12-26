@@ -1266,6 +1266,45 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         }
 
                         @Override
+                        public View getQuickBlurTargetView() {
+                            return drawerLayout;
+                        }
+
+                        @Override
+                        public boolean isQuickHudEnabled() {
+                            return modernHud != null && modernHud.isUserEnabled();
+                        }
+
+                        @Override
+                        public void onQuickSetHudEnabled(boolean enabled) {
+                            if (modernHud == null) return;
+                            if (enabled) modernHud.enableByUser();
+                            else modernHud.disableByUser();
+                        }
+
+                        @Override
+                        public boolean isQuickTouchControlsVisible() {
+                            return inputControlsView != null && inputControlsView.isShowTouchscreenControls();
+                        }
+
+                        @Override
+                        public void onQuickSetTouchControlsVisible(boolean visible) {
+                            if (inputControlsView == null) return;
+                            inputControlsView.setShowTouchscreenControls(visible);
+                            inputControlsView.invalidate();
+                        }
+
+                        @Override
+                        public void onQuickToggleKeyboard() {
+                            AppUtils.showKeyboard(XServerDisplayActivity.this);
+                        }
+
+                        @Override
+                        public void onQuickResetControllers() {
+                            if (winHandler != null) winHandler.releaseAllControllerInputs();
+                        }
+
+                        @Override
                         public void onQuickOpenFullDrawer() {
                             if (drawerLayout != null) drawerLayout.openDrawer(GravityCompat.START);
                         }

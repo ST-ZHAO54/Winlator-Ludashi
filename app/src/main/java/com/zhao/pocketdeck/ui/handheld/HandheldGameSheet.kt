@@ -1163,10 +1163,13 @@ fun HandheldGameDetailSheet(
     pendingRestore?.let { file ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
-            containerColor = Color(0xFF171C28),
+            containerColor = Color(0xCC171C28),
             titleContentColor = Color.White,
             textContentColor = Color.White.copy(alpha = 0.85f),
-            title = { Text(stringResource(R.string.ui_restore)) },
+            title = {
+                ApplyDialogBlurBehind()
+                Text(stringResource(R.string.ui_restore))
+            },
             text = { Text("确定恢复 ${file.name}？当前存档会被覆盖（系统会自动留存 pre-restore.zip.bak）。") },
             confirmButton = {
                 TextButton(onClick = {
@@ -1234,10 +1237,13 @@ fun HandheldGameDetailSheet(
     pendingDelete?.let { file ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = Color(0xFF171C28),
+            containerColor = Color(0xCC171C28),
             titleContentColor = Color.White,
             textContentColor = Color.White.copy(alpha = 0.85f),
-            title = { Text(stringResource(R.string.ui_delete)) },
+            title = {
+                ApplyDialogBlurBehind()
+                Text(stringResource(R.string.ui_delete))
+            },
             text = { Text("确定删除备份 ${file.name}？此操作不可撤销。") },
             confirmButton = {
                 TextButton(onClick = {
@@ -1376,10 +1382,13 @@ private fun PocketDeckWineFolderBrowser(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141A26),
+        containerColor = Color(0xCC141A26),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.88f),
-        title = { Text("浏览 Wine 盘符选择存档目录", fontWeight = FontWeight.Bold) },
+        title = {
+            ApplyDialogBlurBehind()
+            Text("浏览 Wine 盘符选择存档目录", fontWeight = FontWeight.Bold)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (drives.isEmpty()) {
@@ -1544,10 +1553,13 @@ private fun HandheldCoverPickerModal(
 
     AlertDialog(
         onDismissRequest = { if (applyingUrl == null) onDismiss() },
-        containerColor = Color(0xFF141A26),
+        containerColor = Color(0xCC141A26),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.88f),
-        title = { Text("搜封面选图", fontWeight = FontWeight.Bold) },
+        title = {
+            ApplyDialogBlurBehind()
+            Text("搜封面选图", fontWeight = FontWeight.Bold)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(

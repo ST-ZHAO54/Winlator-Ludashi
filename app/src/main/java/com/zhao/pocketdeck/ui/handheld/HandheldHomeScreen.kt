@@ -75,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -265,18 +266,25 @@ fun HandheldHomeScreen(
         label = "accent"
     )
     val glassAlpha = visualConfig.glassOpacity
+    val hasOverlay = overlay != HandheldOverlay.NONE || runtimeNeedsInstall || runtimeInstalling
+    val shellBlur by animateDpAsState(
+        targetValue = if (hasOverlay) HandheldGlass.modalBlurDp(visualConfig.blurLevel) else 0.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "shellBlur"
+    )
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF090C12))) {
-        // Layer 1: Full-screen blurred cover art backdrop shared by every page
-        BlurredBackdropLayer(backdrop = backdropState?.blurred, accent = smoothAccent)
+        Box(modifier = Modifier.fillMaxSize().blur(shellBlur)) {
+            // Layer 1: Full-screen blurred cover art backdrop shared by every page
+            BlurredBackdropLayer(backdrop = backdropState?.blurred, accent = smoothAccent)
 
-        // Layer 2: Unified frosted-glass OS shell
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-        ) {
+            // Layer 2: Unified frosted-glass OS shell
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
             HandheldTopBar(
                 activePage = activePage,
                 filter = filter,
@@ -387,6 +395,7 @@ fun HandheldHomeScreen(
                 onBackHome = { actions.onSelectPage(HandheldPage.LIBRARY) }
             )
         }
+        }
 
         // Layer 3: Unified frosted-glass Game Detail Sheet (Overview / Performance / Saves)
         AnimatedVisibility(
@@ -425,10 +434,13 @@ fun HandheldHomeScreen(
         if (overlay == HandheldOverlay.CONFIRM_ROLLBACK && selectedGame != null) {
             AlertDialog(
                 onDismissRequest = actions.onDismissOverlay,
-                containerColor = Color(0xFF171C28),
+                containerColor = Color(0xCC171C28),
                 titleContentColor = Color.White,
                 textContentColor = Color.White.copy(alpha = 0.85f),
-                title = { Text(stringResource(R.string.handheld_restore_snapshot)) },
+                title = {
+                    ApplyDialogBlurBehind()
+                    Text(stringResource(R.string.handheld_restore_snapshot))
+                },
                 text = { Text(stringResource(R.string.handheld_restore_snapshot_confirm, selectedGame.name)) },
                 confirmButton = {
                     TextButton(onClick = { actions.onRestoreSnapshot(selectedGame) }) {
@@ -446,10 +458,13 @@ fun HandheldHomeScreen(
         if (overlay == HandheldOverlay.CONFIRM_DELETE_GAME && selectedGame != null) {
             AlertDialog(
                 onDismissRequest = { actions.onOpenOverlay(HandheldOverlay.GAME_ACTIONS) },
-                containerColor = Color(0xFF171C28),
+                containerColor = Color(0xCC171C28),
                 titleContentColor = Color.White,
                 textContentColor = Color.White.copy(alpha = 0.85f),
-                title = { Text("删除快捷方式") },
+                title = {
+                    ApplyDialogBlurBehind()
+                    Text("删除快捷方式")
+                },
                 text = { Text("确定删除「${selectedGame.name}」的快捷方式？不会删除原始游戏文件。") },
                 confirmButton = {
                     TextButton(onClick = { actions.onDeleteGame(selectedGame) }) {

@@ -1,16 +1,22 @@
 package com.zhao.pocketdeck.ui.handheld
 
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 
 /** Visual theme configuration shared across all handheld OS screens and sheets. */
 @Immutable
@@ -60,6 +66,32 @@ object HandheldGlass {
     val KeycapShape = RoundedCornerShape(8.dp)
     val ActionButtonShape = RoundedCornerShape(18.dp)
     val InputShape = RoundedCornerShape(16.dp)
+
+    /** Blur radius applied to underlying UI when any transparent modal or overlay is open. */
+    fun modalBlurDp(blurLevel: Int): Dp = when (blurLevel.coerceIn(0, 2)) {
+        0 -> 14.dp
+        2 -> 28.dp
+        else -> 20.dp
+    }
+}
+
+/** Applies native Android 12+ blur-behind to Compose Dialog/AlertDialog windows safely. */
+@Composable
+fun ApplyDialogBlurBehind(blurRadiusPx: Int = 52) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val view = LocalView.current
+    DisposableEffect(view, blurRadiusPx) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        if (window != null) {
+            runCatching {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val lp = window.attributes
+                lp.blurBehindRadius = blurRadiusPx
+                window.attributes = lp
+            }
+        }
+        onDispose {}
+    }
 }
 
 /** Translucent frosted-glass surface with specular top-left rim light. */

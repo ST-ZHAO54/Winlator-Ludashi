@@ -761,10 +761,13 @@ private fun PocketDeckWineExeBrowser(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141A26),
+        containerColor = Color(0xCC141A26),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.88f),
-        title = { Text("从 Wine 盘符选择 .exe", fontWeight = FontWeight.Bold) },
+        title = {
+            ApplyDialogBlurBehind()
+            Text("从 Wine 盘符选择 .exe", fontWeight = FontWeight.Bold)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (driveRoots.isEmpty()) {
