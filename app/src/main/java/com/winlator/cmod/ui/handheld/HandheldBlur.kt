@@ -6,12 +6,10 @@ import android.util.LruCache
 import com.winlator.cmod.ui.library.LibraryImageCache
 import java.io.File
 import kotlin.math.max
-import kotlin.math.min
 
 /**
- * Downscaled blurred artwork + ambient tint cache for the handheld launcher backdrop.
- * Uses a pure-Kotlin fast box-blur pass on a small bitmap so the frosted backdrop looks
- * equally smooth on every Android version (no API 31+ RenderEffect requirement).
+ * Downscaled blurred artwork + ambient tint cache for the handheld OS backdrop.
+ * Pure-Kotlin separable box blur so frosted backdrops render smoothly on all Android versions.
  */
 object HandheldBlurCache {
     data class BackdropArt(
@@ -19,25 +17,31 @@ object HandheldBlurCache {
         val accentColor: Int
     )
 
-    private val cache = object : LruCache<String, BackdropArt>(24) {}
+    private val cache = object : LruCache<String, BackdropArt>(28) {}
 
-    fun keyFor(path: String?): String? {
+    fun keyFor(path: String?, blurLevel: Int = 1): String? {
         if (path.isNullOrEmpty()) return null
         val file = File(path)
         if (!file.isFile) return null
-        return "$path|${file.lastModified()}|hh_blur_v1"
+        return "$path|${file.lastModified()}|hh_blur_v2_$blurLevel"
     }
 
-    fun peek(path: String?): BackdropArt? = keyFor(path)?.let { cache.get(it) }
+    fun peek(path: String?, blurLevel: Int = 1): BackdropArt? =
+        keyFor(path, blurLevel)?.let { cache.get(it) }
 
-    fun load(path: String?): BackdropArt? {
-        val key = keyFor(path) ?: return null
+    fun load(path: String?, blurLevel: Int = 1): BackdropArt? {
+        val level = blurLevel.coerceIn(0, 2)
+        val key = keyFor(path, level) ?: return null
         cache.get(key)?.let { return it }
 
         val src = LibraryImageCache.loadThumbnail(path) ?: return null
-        val targetW = 96
+        val targetW = when (level) {
+            0 -> 144
+            2 -> 72
+            else -> 96
+        }
         val aspect = src.height.toFloat() / src.width.coerceAtLeast(1).toFloat()
-        val targetH = (targetW * aspect).toInt().coerceIn(54, 144)
+        val targetH = (targetW * aspect).toInt().coerceIn(48, 160)
 
         val small = runCatching {
             Bitmap.createScaledBitmap(src, targetW, targetH, true)
@@ -45,13 +49,18 @@ object HandheldBlurCache {
         }.getOrNull() ?: return null
 
         val accent = extractAccentColor(small)
-        val blurred = fastBlur(small, radius = 8, passes = 2)
+        val radius = when (level) {
+            0 -> 4
+            2 -> 11
+            else -> 8
+        }
+        val passes = if (level == 0) 1 else 2
+        val blurred = fastBlur(small, radius = radius, passes = passes)
         val result = BackdropArt(blurred, accent)
         cache.put(key, result)
         return result
     }
 
-    /** Picks a rich, readable ambient tint color from the cover image. */
     private fun extractAccentColor(bitmap: Bitmap): Int {
         val w = bitmap.width
         val h = bitmap.height
@@ -90,7 +99,6 @@ object HandheldBlurCache {
         return Color.HSVToColor(hsv)
     }
 
-    /** Separable horizontal + vertical sliding-window box blur (approximates Gaussian in 2 passes). */
     private fun fastBlur(bitmap: Bitmap, radius: Int, passes: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
@@ -100,7 +108,6 @@ object HandheldBlurCache {
 
         val div = radius * 2 + 1
         repeat(passes) {
-            // Horizontal pass
             for (y in 0 until h) {
                 val rowOffset = y * w
                 var rSum = 0
@@ -127,7 +134,6 @@ object HandheldBlurCache {
                     bSum += (cAdd and 0xFF) - (cRem and 0xFF)
                 }
             }
-            // Vertical pass
             for (x in 0 until w) {
                 var rSum = 0
                 var gSum = 0
