@@ -83,6 +83,7 @@ class HandheldHomeActivity : AppCompatActivity() {
     private val loadingState = mutableStateOf(true)
     private val allGamesState = mutableStateOf<List<HandheldGameEntry>>(emptyList())
     private val containersState = mutableStateOf<List<HandheldContainerEntry>>(emptyList())
+    private val editingContainerState = mutableStateOf<HandheldContainerEntry?>(null)
     private val creatingContainerState = mutableStateOf(false)
     private val runtimeNeedsInstallState = mutableStateOf(false)
     private val runtimeInstallingState = mutableStateOf(false)
@@ -140,6 +141,11 @@ class HandheldHomeActivity : AppCompatActivity() {
             onGameSettingsChanged = { loadGames() },
             onLaunchContainerDesktop = { entry -> launchContainerDesktop(entry) },
             onCreateContainer = { req -> createContainer(req) },
+            onEditContainer = { entry ->
+                editingContainerState.value = entry
+                overlayState.value = HandheldOverlay.EDIT_CONTAINER
+            },
+            onUpdateContainer = { id, req -> updateContainer(id, req) },
             onDuplicateContainer = { entry -> duplicateContainer(entry) },
             onDeleteContainer = { entry -> deleteContainer(entry) },
             onStartRuntimeInstall = { startRuntimeInstall() },
@@ -178,6 +184,7 @@ class HandheldHomeActivity : AppCompatActivity() {
                     selectedIndex = safeIdx,
                     selectedShortcut = selectedShortcut,
                     containers = containersState.value,
+                    editingContainer = editingContainerState.value,
                     creatingContainer = creatingContainerState.value,
                     runtimeNeedsInstall = runtimeNeedsInstallState.value,
                     runtimeInstalling = runtimeInstallingState.value,
@@ -376,7 +383,9 @@ class HandheldHomeActivity : AppCompatActivity() {
                     screenSize = c.screenSize ?: "",
                     graphicsDriver = c.graphicsDriver ?: "",
                     dxWrapper = c.dxWrapper ?: "",
-                    cpuList = c.getCPUList(true) ?: ""
+                    cpuList = c.getCPUList(true) ?: "",
+                    emulator = c.emulator ?: "FEXCore",
+                    audioDriver = c.audioDriver ?: "alsa-oboe"
                 )
             }
             val firstContainer = list.firstOrNull()
@@ -464,6 +473,34 @@ class HandheldHomeActivity : AppCompatActivity() {
         } catch (e: Exception) {
             creatingContainerState.value = false
             Toast.makeText(this, "创建容器失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateContainer(containerId: Int, req: HandheldCreateContainerRequest) {
+        val container = containersById[containerId] ?: return
+        creatingContainerState.value = true
+        LOADER.execute {
+            try {
+                container.setName(req.name)
+                container.setScreenSize(req.screenSize)
+                container.setEmulator(req.emulator)
+                container.setGraphicsDriver(req.graphicsDriver)
+                container.setDXWrapper(req.dxWrapper)
+                container.setAudioDriver(req.audioDriver)
+                container.saveData()
+                mainHandler.post {
+                    creatingContainerState.value = false
+                    editingContainerState.value = null
+                    overlayState.value = HandheldOverlay.NONE
+                    Toast.makeText(this, "已保存容器 ${req.name}", Toast.LENGTH_SHORT).show()
+                    loadContainers()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    creatingContainerState.value = false
+                    Toast.makeText(this, "保存失败: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 

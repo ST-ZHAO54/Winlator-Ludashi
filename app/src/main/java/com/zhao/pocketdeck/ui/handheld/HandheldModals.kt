@@ -64,14 +64,21 @@ fun HandheldCreateContainerModal(
     accent: Color,
     glassOpacity: Float,
     onDismiss: () -> Unit,
-    onCreate: (HandheldCreateContainerRequest) -> Unit
+    onCreate: (HandheldCreateContainerRequest) -> Unit,
+    modalTitle: String = "新建容器",
+    confirmLabel: String = "立即创建",
+    initialScreenSize: String = "1280x720",
+    initialEmulator: String = "FEXCore",
+    initialGraphicsDriver: String = "wrapper",
+    initialDxWrapper: String = "dxvk+vkd3d",
+    initialAudioDriver: String = "alsa-oboe"
 ) {
-    var name by remember { mutableStateOf(defaultName) }
-    var screenSize by remember { mutableStateOf("1280x720") }
-    var emulator by remember { mutableStateOf("FEXCore") }
-    var graphicsDriver by remember { mutableStateOf("wrapper") }
-    var dxWrapper by remember { mutableStateOf("dxvk+vkd3d") }
-    var audioDriver by remember { mutableStateOf("alsa-oboe") }
+    var name by remember(defaultName) { mutableStateOf(defaultName) }
+    var screenSize by remember(initialScreenSize) { mutableStateOf(initialScreenSize) }
+    var emulator by remember(initialEmulator) { mutableStateOf(initialEmulator) }
+    var graphicsDriver by remember(initialGraphicsDriver) { mutableStateOf(initialGraphicsDriver) }
+    var dxWrapper by remember(initialDxWrapper) { mutableStateOf(initialDxWrapper) }
+    var audioDriver by remember(initialAudioDriver) { mutableStateOf(initialAudioDriver) }
 
     Box(
         modifier = Modifier
@@ -111,7 +118,7 @@ fun HandheldCreateContainerModal(
                     Icon(Icons.Outlined.Dns, null, tint = Color(0xFF0A0D14), modifier = Modifier.size(19.dp))
                 }
                 Text(
-                    text = "新建容器",
+                    text = modalTitle,
                     color = Color.White,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
@@ -224,7 +231,7 @@ fun HandheldCreateContainerModal(
                     }
                     Spacer(Modifier.size(6.dp))
                     Text(
-                        text = if (creating) "创建中…" else "立即创建",
+                        text = if (creating) "保存中…" else confirmLabel,
                         color = Color(0xFF0A0D14),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold

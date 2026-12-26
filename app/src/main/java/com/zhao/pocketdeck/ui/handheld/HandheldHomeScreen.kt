@@ -103,7 +103,7 @@ enum class HandheldFilter {
 }
 
 enum class HandheldOverlay {
-    NONE, GAME_ACTIONS, CONFIRM_ROLLBACK, CREATE_CONTAINER
+    NONE, GAME_ACTIONS, CONFIRM_ROLLBACK, CREATE_CONTAINER, EDIT_CONTAINER
 }
 
 @Immutable
@@ -147,6 +147,8 @@ data class HandheldActions(
     // Containers page
     val onLaunchContainerDesktop: (HandheldContainerEntry) -> Unit,
     val onCreateContainer: (HandheldCreateContainerRequest) -> Unit,
+    val onEditContainer: (HandheldContainerEntry) -> Unit,
+    val onUpdateContainer: (Int, HandheldCreateContainerRequest) -> Unit,
     val onDuplicateContainer: (HandheldContainerEntry) -> Unit,
     val onDeleteContainer: (HandheldContainerEntry) -> Unit,
     // Runtime setup
@@ -177,6 +179,7 @@ fun HandheldHomeScreen(
     selectedIndex: Int,
     selectedShortcut: Shortcut?,
     containers: List<HandheldContainerEntry>,
+    editingContainer: HandheldContainerEntry?,
     creatingContainer: Boolean,
     runtimeNeedsInstall: Boolean,
     runtimeInstalling: Boolean,
@@ -274,6 +277,7 @@ fun HandheldHomeScreen(
                                 accent = smoothAccent,
                                 glassOpacity = glassAlpha,
                                 onLaunchDesktop = actions.onLaunchContainerDesktop,
+                                onEdit = actions.onEditContainer,
                                 onDuplicate = actions.onDuplicateContainer,
                                 onDelete = actions.onDeleteContainer,
                                 onOpenCreateContainer = { actions.onOpenOverlay(HandheldOverlay.CREATE_CONTAINER) }
@@ -389,6 +393,30 @@ fun HandheldHomeScreen(
                 onDismiss = actions.onDismissOverlay,
                 onCreate = actions.onCreateContainer
             )
+        }
+
+        AnimatedVisibility(
+            visible = overlay == HandheldOverlay.EDIT_CONTAINER && editingContainer != null,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(160))
+        ) {
+            editingContainer?.let { target ->
+                HandheldCreateContainerModal(
+                    defaultName = target.name,
+                    creating = creatingContainer,
+                    accent = smoothAccent,
+                    glassOpacity = glassAlpha,
+                    onDismiss = actions.onDismissOverlay,
+                    onCreate = { req -> actions.onUpdateContainer(target.id, req) },
+                    modalTitle = "编辑容器",
+                    confirmLabel = "保存修改",
+                    initialScreenSize = target.screenSize.ifEmpty { "1280x720" },
+                    initialEmulator = target.emulator.ifEmpty { "FEXCore" },
+                    initialGraphicsDriver = target.graphicsDriver.ifEmpty { "wrapper" },
+                    initialDxWrapper = target.dxWrapper.ifEmpty { "dxvk+vkd3d" },
+                    initialAudioDriver = target.audioDriver.ifEmpty { "alsa-oboe" }
+                )
+            }
         }
 
         if (runtimeNeedsInstall || runtimeInstalling) {

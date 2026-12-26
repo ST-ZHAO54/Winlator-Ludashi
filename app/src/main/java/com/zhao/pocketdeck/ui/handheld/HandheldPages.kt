@@ -74,7 +74,9 @@ data class HandheldContainerEntry(
     val screenSize: String,
     val graphicsDriver: String,
     val dxWrapper: String,
-    val cpuList: String
+    val cpuList: String,
+    val emulator: String = "FEXCore",
+    val audioDriver: String = "alsa-oboe"
 )
 
 @Immutable
@@ -100,6 +102,7 @@ fun HandheldContainersPage(
     accent: Color,
     glassOpacity: Float,
     onLaunchDesktop: (HandheldContainerEntry) -> Unit,
+    onEdit: (HandheldContainerEntry) -> Unit,
     onDuplicate: (HandheldContainerEntry) -> Unit,
     onDelete: (HandheldContainerEntry) -> Unit,
     onOpenCreateContainer: () -> Unit
@@ -247,6 +250,7 @@ fun HandheldContainersPage(
                                 Spacer(Modifier.width(4.dp))
                                 Text("进入桌面", color = Color(0xFF0A0D14), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             }
+                            SmallGlassIconBtn(Icons.Outlined.Tune, "编辑", glassOpacity) { onEdit(item) }
                             SmallGlassIconBtn(Icons.Outlined.ContentCopy, "复制", glassOpacity) { onDuplicate(item) }
                             SmallGlassIconBtn(Icons.Outlined.DeleteOutline, "删除", glassOpacity, tint = Color(0xFFFF8A80)) {
                                 pendingDelete = item
