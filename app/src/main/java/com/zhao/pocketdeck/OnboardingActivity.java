@@ -978,7 +978,7 @@ public class OnboardingActivity extends AppCompatActivity {
                 .putBoolean(PREF_ONBOARDING_COMPLETE, true)
                 .putString(PREF_INITIAL_WINE, selectedInitialWine == null ? "" : selectedInitialWine)
                 .apply();
-        startActivity(new Intent(this, MainActivity.class));
+        startActivity(new Intent(this, com.zhao.pocketdeck.ui.handheld.HandheldHomeActivity.class));
         overridePendingTransition(0, 0);
         finish();
     }

@@ -764,7 +764,6 @@ fun HandheldSettingsPage(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ToolTileButton("组件与驱动设置", Icons.Outlined.Settings, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicSettings)
-                        ToolTileButton("旧版游戏管理", Icons.Outlined.Apps, visualConfig.glassOpacity, Modifier.weight(1f), onOpenClassicLibrary)
                     }
                 }
             }

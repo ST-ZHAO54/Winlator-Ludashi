@@ -261,13 +261,10 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             Intent intent = new Intent(MainActivity.this, BigPictureActivity.class);
             startActivity(intent);
         } else if (!forceClassic && !hasExplicitRoute && handheldDefault) {
-            com.zhao.pocketdeck.xenvironment.ImageFs imageFs = com.zhao.pocketdeck.xenvironment.ImageFs.find(this);
-            if (imageFs.isValid() && imageFs.getVersion() >= ImageFsInstaller.LATEST_VERSION) {
-                startActivity(new Intent(MainActivity.this, com.zhao.pocketdeck.ui.handheld.HandheldHomeActivity.class));
-                overridePendingTransition(0, 0);
-                finish();
-                return;
-            }
+            startActivity(new Intent(MainActivity.this, com.zhao.pocketdeck.ui.handheld.HandheldHomeActivity.class));
+            overridePendingTransition(0, 0);
+            finish();
+            return;
         }
 
         setContentView(R.layout.main_activity);

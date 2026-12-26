@@ -326,25 +326,13 @@ fun HandheldGameDetailSheet(
                                 onClick = onRenameGame
                             )
                         }
-                        Row(
+                        SheetActionRowButton(
+                            icon = Icons.Outlined.DeleteOutline,
+                            text = "删除快捷方式",
+                            accent = Color(0xFFFF8A80),
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SheetActionRowButton(
-                                icon = Icons.Outlined.Tune,
-                                text = "高级编辑（经典）",
-                                accent = accent,
-                                modifier = Modifier.weight(1f),
-                                onClick = onOpenClassicLibrary
-                            )
-                            SheetActionRowButton(
-                                icon = Icons.Outlined.DeleteOutline,
-                                text = "删除快捷方式",
-                                accent = Color(0xFFFF8A80),
-                                modifier = Modifier.weight(1f),
-                                onClick = onDeleteGame
-                            )
-                        }
+                            onClick = onDeleteGame
+                        )
                     }
 
                     GameSheetTab.PERFORMANCE -> {
